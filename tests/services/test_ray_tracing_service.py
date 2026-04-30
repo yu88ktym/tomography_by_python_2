@@ -1,0 +1,73 @@
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from src.domain.earth_model import EarthModel
+from src.domain.ray_path import RayPath
+from src.services.ray_tracing_service import RayTracingService
+
+
+def build_settings(ray_solver_algorithm: str = "pseudo_bending", max_iterations: int = 3) -> SimpleNamespace:
+    return SimpleNamespace(ray_solver_algorithm=ray_solver_algorithm, max_iterations=max_iterations)
+
+
+def test_build_ray_path_set_returns_all_source_receiver_pairs() -> None:
+    # 震源と観測点の全組み合わせが後続の tracing 対象になります。
+    service = RayTracingService(
+        earth_model=EarthModel(layers=[]),
+        ray_solver=None,
+        sources=[],
+        receivers=[],
+        settings=build_settings(),
+    )
+
+    pairs = service.build_ray_path_set(
+        source=[np.array([1.0, 2.0, 3.0]), np.array([4.0, 5.0, 6.0])],
+        receiver=[np.array([7.0, 8.0, 0.0]), np.array([9.0, 10.0, 0.0])],
+    )
+
+    assert len(pairs) == 4
+    np.testing.assert_allclose(pairs[0][0], np.array([1.0, 2.0, 3.0]))
+    np.testing.assert_allclose(pairs[0][1], np.array([7.0, 8.0, 0.0]))
+    np.testing.assert_allclose(pairs[-1][0], np.array([4.0, 5.0, 6.0]))
+    np.testing.assert_allclose(pairs[-1][1], np.array([9.0, 10.0, 0.0]))
+
+
+def test_trace_ray_returns_ray_path_for_supported_algorithm() -> None:
+    # 現時点の擬似曲げ法ファクトリは、少なくとも RayPath の契約を満たした結果を返す必要があります。
+    service = RayTracingService(
+        earth_model=EarthModel(layers=[]),
+        ray_solver=None,
+        sources=[],
+        receivers=[],
+        settings=build_settings(),
+    )
+
+    ray_path = service.trace_ray(
+        source=np.array([10.0, 20.0, 300.0]),
+        receiver=np.array([11.0, 21.0, 0.0]),
+    )
+
+    assert isinstance(ray_path, RayPath)
+    np.testing.assert_allclose(ray_path.first_point, np.array([11.0, 21.0, 0.0]))
+    np.testing.assert_allclose(ray_path.last_point, np.array([10.0, 20.0, 300.0]))
+    assert ray_path.discontinuity_cross_index is None
+    assert ray_path.M == 0
+
+
+def test_trace_ray_rejects_unsupported_algorithm() -> None:
+    # サポート外アルゴリズムは早めに弾き、計算経路を曖昧にしません。
+    service = RayTracingService(
+        earth_model=EarthModel(layers=[]),
+        ray_solver=None,
+        sources=[],
+        receivers=[],
+        settings=build_settings(ray_solver_algorithm="unsupported"),
+    )
+
+    with pytest.raises(ValueError, match="Unsupported ray solver algorithm"):
+        service.trace_ray(
+            source=np.array([10.0, 20.0, 300.0]),
+            receiver=np.array([11.0, 21.0, 0.0]),
+        )

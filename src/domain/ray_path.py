@@ -1,0 +1,162 @@
+from dataclasses import dataclass, field
+from typing import TypeAlias
+
+import numpy as np
+from numpy.typing import NDArray
+
+
+IndexArray: TypeAlias = NDArray[np.int64]
+
+def _as_point3(point: NDArray[np.float64] | np.ndarray | list[float] | tuple[float, ...]) -> NDArray[np.float64]:
+    # 与えられた点の座標を3次元のNumPy配列に変換します。
+    array = np.asarray(point, dtype=np.float64)
+    if array.shape != (3,):
+        raise ValueError(f"Expected shape (3,), got {array.shape}")
+    return array
+
+
+def _as_path3(path: NDArray[np.float64] | np.ndarray | list[list[float]]) -> NDArray[np.float64]:
+    # 与えられた経路の座標を3次元のNumPy配列に変換します。
+    array = np.asarray(path, dtype=np.float64)
+    if array.ndim != 2 or array.shape[1] != 3:
+        raise ValueError(f"Expected shape (N, 3), got {array.shape}")
+    return array
+
+
+def _as_indices(indices: IndexArray | np.ndarray | list[int] | None) -> IndexArray | None:
+    # 与えられたインデックスを1次元のNumPy配列に変換します。
+    if indices is None:
+        return None
+    array = np.asarray(indices, dtype=np.int64)
+    if array.ndim != 1:
+        raise ValueError(f"Expected a 1-D array, got {array.shape}")
+    return array
+
+
+@dataclass(slots=True)
+class RayPath:
+    """このクラスは、地震波の経路を表すクラスです。
+    震源と観測点の位置、地震波の経路を構成する点の座標、地震波不連続面との交点のインデックス、
+    地震波の到達時間などを属性として持ちます。
+    
+    RayPath が持つ責務は、経路の順序規約、端点、交点インデックス、走時、各軸の意味の明示です
+        経路の順序規約:
+            ray_pathの最初の点は観測点に対応し、最後の点は震源に対応することを規約とします。
+        端点:
+            ray_pathの最初の点はreceiver属性と同じ座標を持ち、最後の点はsource属性と同じ座標を持つことを規約とします。
+        交点インデックス:
+            discontinuity_cross_index属性は、ray_pathを構成する点の座標を格納するray_path属性と
+            対応させて、地震波不連続面との交点がどの点に対応するかを示すことを規約とします。
+            ただし、観測点および震源は不連続面上の点にはならないため、初期状態では None とします。
+        走時:
+            travel_time属性は、地震発生から観測点に到達するまでの時間（理論走時）を表すことを規約とします。
+        位置を表す変数の意味:
+            receiver, source, ray_pathの各点の座標は、余緯度、経度、深さの順で表すことを規約とします。
+    """
+    
+    COLATITUDE_INDEX = 0
+    LONGITUDE_INDEX = 1
+    DEPTH_INDEX = 2
+
+    phase: str = "P"
+    receiver: NDArray[np.float64] = field(default_factory=lambda: np.zeros(3, dtype=np.float64))
+    source: NDArray[np.float64] = field(default_factory=lambda: np.zeros(3, dtype=np.float64))
+    
+    # 地震波不連続面との交点のインデックスを格納する属性です。
+    # 地震波の経路を構成する点の座標を格納する属性と対応させて、地震波不連続面との交点がどの点に対応するかを示します。
+    discontinuity_cross_index: IndexArray | None = None
+    
+    # 地震波の経路を構成する点の座標を格納する属性です。shapeは(N, 3)で、Nは経路を構成する点の数を表します。
+    ray_path: NDArray[np.float64] = field(default_factory=lambda: np.empty((0, 3), dtype=np.float64))
+    
+    # 地震発生から観測点に到達するまでの時間（理論走時）
+    travel_time: float = 0.0
+
+    def __post_init__(self) -> None:
+        # 属性の型をチェックし、必要に応じて変換を行います。
+        self.receiver = _as_point3(self.receiver)
+        self.source = _as_point3(self.source)
+        self.discontinuity_cross_index = _as_indices(self.discontinuity_cross_index)
+        self.ray_path = _as_path3(self.ray_path)
+        self._validate_path_order()
+
+    @property
+    def N(self) -> int:
+        # ray_pathを構成する点の数を返します。
+        return int(self.ray_path.shape[0])
+
+    @property
+    def M(self) -> int:
+        # 地震波不連続面との交点の数を返します。
+        if self.discontinuity_cross_index is None:
+            return 0
+        return int(self.discontinuity_cross_index.shape[0])
+
+    @classmethod
+    def from_endpoints(
+        cls,
+        source: NDArray[np.float64] | np.ndarray | list[float] | tuple[float, ...],
+        receiver: NDArray[np.float64] | np.ndarray | list[float] | tuple[float, ...],
+        phase: str = "P",
+    ) -> "RayPath":
+        # 与えられた震源と観測点の位置情報を使用して、RayPathのインスタンスを作成するためのクラスメソッドです。
+        source_point = _as_point3(source)
+        receiver_point = _as_point3(receiver)
+        return cls(
+            phase=phase,
+            receiver=receiver_point,
+            source=source_point,
+            ray_path=np.vstack((receiver_point, source_point)),
+        )
+
+    def update_path(self, ray_path: NDArray[np.float64] | np.ndarray | list[list[float]]) -> None:
+        # 与えられた経路の座標を3次元のNumPy配列に変換し、ray_path属性を更新します。
+        self.ray_path = _as_path3(ray_path)
+        self._validate_path_order()
+
+    def update_discontinuity_cross_index(
+        self,
+        discontinuity_cross_index: IndexArray | np.ndarray | list[int] | None,
+    ) -> None:
+        # 不連続面と未交差の状態を表現できるよう、None も受け入れます。
+        self.discontinuity_cross_index = _as_indices(discontinuity_cross_index)
+
+    @classmethod
+    def coordinate_labels(cls) -> tuple[str, str, str]:
+        # 経度、緯度、深さの順で座標を表すことを示すためのクラスメソッドです。
+        return ("colatitude", "longitude", "depth")
+
+    @property
+    def first_point(self) -> NDArray[np.float64]:
+        # ray_pathの最初の点を返します。これは観測点に対応する点であることが期待されます。
+        return self.ray_path[0]
+
+    @property
+    def last_point(self) -> NDArray[np.float64]:
+        # ray_pathの最後の点を返します。これは震源に対応する点であることが期待されます。
+        return self.ray_path[-1]
+
+    def point_at(self, index: int) -> NDArray[np.float64]:
+        # ray_pathの指定されたインデックスに対応する点の座標を返します。
+        return self.ray_path[index]
+
+    def colatitude_at(self, index: int) -> float:
+        # ray_pathの指定されたインデックスに対応する点の緯度を返します。ここでは、緯度は地球の中心からの角度で表されると仮定します。
+        return float(self.point_at(index)[self.COLATITUDE_INDEX])
+
+    def longitude_at(self, index: int) -> float:
+        # ray_pathの指定されたインデックスに対応する点の経度を返します。ここでは、経度は地球の中心からの角度で表されると仮定します。
+        return float(self.point_at(index)[self.LONGITUDE_INDEX])
+
+    def depth_at(self, index: int) -> float:
+        # ray_pathの指定されたインデックスに対応する点の深さを返します。ここでは、深さは地球の表面からの距離で表されると仮定します。
+        return float(self.point_at(index)[self.DEPTH_INDEX])
+
+    def _validate_path_order(self) -> None:
+        # ray_pathの最初の点が観測点に対応し、最後の点が震源に対応することを確認します。
+        if self.N == 0:
+            return
+        if not np.allclose(self.first_point, self.receiver):
+            raise ValueError("ray_path must start at receiver")
+        if not np.allclose(self.last_point, self.source):
+            raise ValueError("ray_path must end at source")
