@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
-from src.domain.earth_model import EarthModel
-from src.domain.ray_path import RayPath
+from seismic_tomography.ray_tracing_service.domain.earth_model import EarthModel
+from seismic_tomography.ray_tracing_service.domain.ray_path import RayPath
 
 class RayTracingFactory(ABC):
     """

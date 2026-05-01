@@ -3,19 +3,28 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from src.domain.earth_model import EarthModel
-from src.domain.ray_path import RayPath
-from src.services.ray_tracing_service import RayTracingService
+from seismic_tomography.ray_tracing_service.domain.earth_model import EarthModel
+from seismic_tomography.ray_tracing_service.domain.ray_path import RayPath
+from seismic_tomography.services.ray_tracing_service import RayTracingService
 
 
 def build_settings(ray_solver_algorithm: str = "pseudo_bending", max_iterations: int = 3) -> SimpleNamespace:
     return SimpleNamespace(ray_solver_algorithm=ray_solver_algorithm, max_iterations=max_iterations)
 
 
+def build_earth_model() -> EarthModel:
+    # service テストでは EarthModel の詳細は不要なので、最小の 1 次元モデルで十分です。
+    return EarthModel.from_depth_profile(
+        depths=[0.0, 100.0],
+        p_velocities=[6.0, 8.0],
+        s_velocities=[3.5, 4.5],
+    )
+
+
 def test_build_ray_path_set_returns_all_source_receiver_pairs() -> None:
     # 震源と観測点の全組み合わせが後続の tracing 対象になります。
     service = RayTracingService(
-        earth_model=EarthModel(layers=[]),
+        earth_model=build_earth_model(),
         ray_solver=None,
         sources=[],
         receivers=[],
@@ -37,7 +46,7 @@ def test_build_ray_path_set_returns_all_source_receiver_pairs() -> None:
 def test_trace_ray_returns_ray_path_for_supported_algorithm() -> None:
     # 現時点の擬似曲げ法ファクトリは、少なくとも RayPath の契約を満たした結果を返す必要があります。
     service = RayTracingService(
-        earth_model=EarthModel(layers=[]),
+        earth_model=build_earth_model(),
         ray_solver=None,
         sources=[],
         receivers=[],
@@ -59,7 +68,7 @@ def test_trace_ray_returns_ray_path_for_supported_algorithm() -> None:
 def test_trace_ray_rejects_unsupported_algorithm() -> None:
     # サポート外アルゴリズムは早めに弾き、計算経路を曖昧にしません。
     service = RayTracingService(
-        earth_model=EarthModel(layers=[]),
+        earth_model=build_earth_model(),
         ray_solver=None,
         sources=[],
         receivers=[],

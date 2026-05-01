@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from src.domain.ray_path import RayPath
+from seismic_tomography.ray_tracing_service.domain.ray_path import RayPath
 
 
 def test_from_endpoints_builds_receiver_to_source_path() -> None:

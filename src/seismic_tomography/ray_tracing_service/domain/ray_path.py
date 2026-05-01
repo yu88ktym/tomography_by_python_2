@@ -160,3 +160,27 @@ class RayPath:
             raise ValueError("ray_path must start at receiver")
         if not np.allclose(self.last_point, self.source):
             raise ValueError("ray_path must end at source")
+
+if __name__ == "__main__":
+    # 試験用のコードをここに記述します。
+    
+    source = np.array([10.0, 20.0, 300.0])
+    receiver = np.array([11.0, 21.0, 0.0])
+
+    ray_path = RayPath.from_endpoints(source=source, receiver=receiver, phase="P") 
+    print(f"""{ray_path.first_point=}""")  # [11.0, 21.0, 0.0]
+    print(f"""{ray_path.last_point=}""")  # [10.0, 20.0, 300.0]
+    print(f"""{ray_path.discontinuity_cross_index=}""")  # None
+    print(f"""{ray_path.phase=}""")  # "P"
+    print(f"""{ray_path.N=}""")  # 2
+    print(f"""{ray_path.M=}""")  # 0
+    print(f"""{ray_path.coordinate_labels()=}""")  # ("colatitude", "longitude", "depth")
+    print(f"""{ray_path.colatitude_at(0)=}""")  # 11.0
+    print(f"""{ray_path.longitude_at(0)=}""")  # 21.0
+    print(f"""{ray_path.depth_at(0)=}""")  # 0.0  
+    print(f"""{ray_path.point_at(0)=}""")  # [11.0, 21.0, 0.0]
+    print(f"""{ray_path.point_at(1)=}""")  # [10.0, 20.0, 300.0]
+    print(f"""{ray_path.ray_path=}""")  # [[11.0, 21.0, 0.0], [10.0, 20.0, 300.0]]
+    print(f"""{ray_path.receiver=}""")  # [11.0, 21.0, 0.0]
+    print(f"""{ray_path.source=}""")  # [10.0, 20.0, 300.0]
+    print(f"""{ray_path.travel_time=}""")  # 0.0
