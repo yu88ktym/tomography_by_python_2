@@ -3,8 +3,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from seismic_tomography.ray_tracing_service.domain.earth_model import EarthModel
-from seismic_tomography.ray_tracing_service.domain.ray_path import RayPath
+from seismic_tomography.domain.earth_model.earth_model import EarthModel
+from seismic_tomography.domain.ray_tracing.ray_path import RayPath
 from seismic_tomography.services.ray_tracing_service import RayTracingService
 
 

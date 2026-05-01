@@ -1,6 +1,0 @@
-class ManualInputSettings:
-    def __init__(self, settings_repository):
-        ...
-
-    def get_settings(self) -> dict:
-        ...

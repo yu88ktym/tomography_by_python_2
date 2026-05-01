@@ -1,26 +1,47 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
+from typing import Any, Mapping
 
-@dataclass
+
+@dataclass(slots=True)
 class Settings:
-    P_or_S: str
-    solve_hypocenters: bool
-    solve_velocity: bool
-    
-    ray_solver_algorithm: str = "pseudo_bending" # デフォルトのアルゴリズムはpseudo_bendingとする
-    inversion_algorithm: str = "lsqr" # デフォルトのアルゴリズムはlsqrとする
+    """アプリケーション全体で共有する実行設定です."""
 
-    def set_tomography_settings(self, P_or_S: str, solve_hypocenters: bool, solve_velocity: bool, ray_solver_algorithm: str = "pseudo_bending", inversion_algorithm: str = "lsqr"):
-        self.P_or_S = P_or_S
-        self.solve_hypocenters = solve_hypocenters
-        self.solve_velocity = solve_velocity
-        self.ray_solver_algorithm = ray_solver_algorithm
-        self.inversion_algorithm = inversion_algorithm
-    
-    def get_tomography_settings(self) -> dict:
+    enable_ray_tracing: bool = True
+    phase: str = "P"
+    solve_hypocenters: bool = False
+    solve_velocity: bool = False
+    ray_solver_algorithm: str = "pseudo_bending"
+    inversion_algorithm: str = "lsqr"
+    max_iterations: int = 100
+
+    @classmethod
+    def from_mapping(cls, values: Mapping[str, Any]) -> "Settings":
+        """辞書形式の設定入力を Settings へ正規化します."""
+        return cls(
+            enable_ray_tracing=bool(values.get("enable_ray_tracing", True)),
+            phase=str(values.get("phase", values.get("P_or_S", "P"))),
+            solve_hypocenters=bool(values.get("solve_hypocenters", False)),
+            solve_velocity=bool(values.get("solve_velocity", False)),
+            ray_solver_algorithm=str(values.get("ray_solver_algorithm", "pseudo_bending")),
+            inversion_algorithm=str(values.get("inversion_algorithm", "lsqr")),
+            max_iterations=int(values.get("max_iterations", 100)),
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        """ログや引数受け渡しに使いやすい辞書へ変換します."""
         return {
-            "P_or_S": self.P_or_S,
+            "enable_ray_tracing": self.enable_ray_tracing,
+            "phase": self.phase,
             "solve_hypocenters": self.solve_hypocenters,
             "solve_velocity": self.solve_velocity,
             "ray_solver_algorithm": self.ray_solver_algorithm,
-            "inversion_algorithm": self.inversion_algorithm
+            "inversion_algorithm": self.inversion_algorithm,
+            "max_iterations": self.max_iterations,
         }
+
+    @property
+    def P_or_S(self) -> str:
+        """旧名との互換用プロパティです."""
+        return self.phase

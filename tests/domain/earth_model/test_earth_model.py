@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from seismic_tomography.ray_tracing_service.domain.earth_model import (
+from seismic_tomography.domain.earth_model.earth_model import (
     EarthModel,
     FixedDepthDiscontinuity,
     GriddedDiscontinuity,
@@ -17,8 +17,8 @@ def test_depth_profile_model_returns_interpolated_velocity_and_gradient() -> Non
         s_velocities=[3.5, 4.5, 5.5],
     )
 
-    velocity = model.velocity_at([30.0, 140.0, 50.0], "P") # 緯度、経度、深さの順で指定
-    gradient = model.gradient_at([30.0, 140.0, 50.0], "P") # 緯度、経度、深さの順で指定
+    velocity = model.velocity_at([30.0, 140.0, 50.0], "P")
+    gradient = model.gradient_at([30.0, 140.0, 50.0], "P")
 
     assert velocity == pytest.approx(7.0)
     np.testing.assert_allclose(gradient, np.array([0.0, 0.0, 0.02]))
@@ -48,8 +48,8 @@ def test_gridded_discontinuity_depth_can_vary_horizontally() -> None:
         discontinuities=[
             GriddedDiscontinuity(
                 name="moho",
-                colatitudes=[10.0, 20.0], # type: ignore
-                longitudes=[100.0, 110.0], # type: ignore
+                colatitudes=[10.0, 20.0],  # type: ignore
+                longitudes=[100.0, 110.0],  # type: ignore
                 depths=np.array([[30.0, 40.0], [50.0, 60.0]]),
             )
         ],

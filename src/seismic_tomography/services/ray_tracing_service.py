@@ -1,31 +1,58 @@
-from seismic_tomography.ray_tracing_service.domain.ray_tracing_factory import PseudoBendingAndSnellRayTracingFactory
-from domain.ray_path import RayPath
+from __future__ import annotations
+
+from typing import Protocol, Sequence
+
+from seismic_tomography.domain.earth_model.earth_model import EarthModel
+from seismic_tomography.domain.ray_tracing.ray_tracing_factory import (
+    PseudoBendingAndSnellRayTracingFactory,
+    RayTracingFactory,
+)
+from seismic_tomography.domain.ray_tracing.ray_path import RayPath
+
+
+class RayTracingSettings(Protocol):
+    ray_solver_algorithm: str
+    max_iterations: int
+
 
 class RayTracingService:
     """
-    与えらえた震源一覧と観測点一覧を RayTracingFactory に渡し、地震×観測点の全波線経路を生成して返却するためのサービスクラスです。
+    既にロード済みの EarthModel、震源一覧、観測点一覧を使って波線経路を生成するユースケースです。
+
+    データ取得そのものは port/infra 層の責務とし、このサービスは tracing の実行だけに集中します。
     """
-    
-    def __init__(self, earth_model, ray_solver, sources, receivers, settings):
+
+    def __init__(
+        self,
+        earth_model: EarthModel,
+        ray_solver: RayTracingFactory | None,
+        sources: Sequence[object],
+        receivers: Sequence[object],
+        settings: RayTracingSettings,
+    ):
         self.earth_model = earth_model
-        self.ray_solver = ray_solver # 地震波の経路を計算するためのアルゴリズムを提供するクラス
-        self.sources = sources
-        self.receivers = receivers
+        self.ray_solver = ray_solver
+        self.sources = list(sources)
+        self.receivers = list(receivers)
         self.settings = settings
 
-    def build_ray_path_set(self, sources, receivers) -> list:
+    def build_ray_path_set(self, source, receiver) -> list:
         """
-        sources: 震源の位置情報一覧
-        receivers: 観測点の位置情報一覧
+        source: 震源の位置情報一覧
+        receiver: 観測点の位置情報一覧
         震源-観測点を結ぶペアをその掛け合わせ分作成します。
         """
         ray_path_set = []
-        for s in sources:
-            for r in receivers:
+        for s in source:
+            for r in receiver:
                 ray_path_set.append((s, r))
         return ray_path_set
-    
-    def create_rays(self, sources, receivers) -> list[RayPath]:
+
+    def trace_ray(self, source, receiver) -> RayPath:
+        """単一の震源と観測点に対して波線を 1 本計算します."""
+        return self._build_ray_tracer().create_ray(source, receiver)
+
+    def create_rays(self, sources=None, receivers=None) -> list[RayPath]:
         """
         input:
             sources: 震源の位置情報一覧
@@ -37,10 +64,22 @@ class RayTracingService:
         与えられた地震×観測点の全波線経路を計算した結果を返却します。
         複数の波線決定法が存在することを考え、settingsで指定されたアルゴリズムを使用して計算を行います。
         """
+
+        source_points = self.sources if sources is None else list(sources)
+        receiver_points = self.receivers if receivers is None else list(receivers)
+
+        ray_path_set = self.build_ray_path_set(source_points, receiver_points)
+        return [self.trace_ray(source, receiver) for source, receiver in ray_path_set]
+
+    def _build_ray_tracer(self) -> RayTracingFactory:
+        """設定に従って tracing アルゴリズムを解決します."""
+        if self.ray_solver is not None:
+            return self.ray_solver
+
         if self.settings.ray_solver_algorithm == "pseudo_bending":
-            ray_tracer = PseudoBendingAndSnellRayTracingFactory(self.earth_model, self.settings.max_iterations)
-        else:
-            raise ValueError(f"Unsupported ray solver algorithm: {self.settings.ray_solver_algorithm}")
-        
-        ray_path_set = self.build_ray_path_set(sources, receivers)
-        return [ray_tracer.create_ray(s, r) for s, r in ray_path_set]
+            return PseudoBendingAndSnellRayTracingFactory(
+                earth_model=self.earth_model,
+                max_iterations=self.settings.max_iterations,
+            )
+
+        raise ValueError(f"Unsupported ray solver algorithm: {self.settings.ray_solver_algorithm}")
