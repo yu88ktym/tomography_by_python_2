@@ -33,6 +33,14 @@ def _as_indices(indices: IndexArray | np.ndarray | list[int] | None) -> IndexArr
     return array
 
 
+def _normalize_phase(phase: str) -> str:
+    # 位相表記を大文字化し、サポート対象かを検証します。
+    normalized = str(phase).strip().upper()
+    if normalized not in {"P", "S"}:
+        raise ValueError(f"Unsupported phase: {phase}")
+    return normalized
+
+
 @dataclass(slots=True)
 class RayPath:
     """このクラスは、地震波の経路を表すクラスです。
@@ -58,7 +66,7 @@ class RayPath:
     LONGITUDE_INDEX = 1
     DEPTH_INDEX = 2
 
-    phase: str = "P"
+    phase: str
     receiver: NDArray[np.float64] = field(default_factory=lambda: np.zeros(3, dtype=np.float64))
     source: NDArray[np.float64] = field(default_factory=lambda: np.zeros(3, dtype=np.float64))
     
@@ -74,6 +82,7 @@ class RayPath:
 
     def __post_init__(self) -> None:
         # 属性の型をチェックし、必要に応じて変換を行います。
+        self.phase = _normalize_phase(self.phase)
         self.receiver = _as_point3(self.receiver)
         self.source = _as_point3(self.source)
         self.discontinuity_cross_index = _as_indices(self.discontinuity_cross_index)
@@ -97,7 +106,7 @@ class RayPath:
         cls,
         source: NDArray[np.float64] | np.ndarray | list[float] | tuple[float, ...],
         receiver: NDArray[np.float64] | np.ndarray | list[float] | tuple[float, ...],
-        phase: str = "P",
+        phase: str,
     ) -> "RayPath":
         # 与えられた震源と観測点の位置情報を使用して、RayPathのインスタンスを作成するためのクラスメソッドです。
         source_point = _as_point3(source)

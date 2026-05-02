@@ -1,0 +1,3 @@
+ray_id,phase,travel_time,point_index,colatitude,longitude,depth,is_discontinuity_point
+0,P,0.0,0,11.0,21.0,0.0,False
+0,P,0.0,1,10.0,20.0,300.0,False

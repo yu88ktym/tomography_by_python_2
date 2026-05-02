@@ -1,0 +1,2 @@
+phase,enable_ray_tracing,solve_velocity,solve_hypocenters,ray_solver_algorithm,inversion_algorithm,ray_path_count,picking_count,inversion_status
+P,True,True,True,pseudo_bending,lsqr,1,1,placeholder

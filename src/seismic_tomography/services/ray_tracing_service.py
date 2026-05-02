@@ -13,6 +13,7 @@ from seismic_tomography.domain.ray_tracing.ray_path import RayPath
 class RayTracingSettings(Protocol):
     ray_solver_algorithm: str
     max_iterations: int
+    phase: str | None
 
 
 class RayTracingService:
@@ -48,11 +49,11 @@ class RayTracingService:
                 ray_path_set.append((s, r))
         return ray_path_set
 
-    def trace_ray(self, source, receiver) -> RayPath:
+    def trace_ray(self, source, receiver, phase: str) -> RayPath:
         """単一の震源と観測点に対して波線を 1 本計算します."""
-        return self._build_ray_tracer().create_ray(source, receiver)
+        return self._build_ray_tracer().create_ray(source, receiver, phase)
 
-    def create_rays(self, sources=None, receivers=None) -> list[RayPath]:
+    def create_rays(self, sources=None, receivers=None, phase: str | None = None) -> list[RayPath]:
         """
         input:
             sources: 震源の位置情報一覧
@@ -67,9 +68,20 @@ class RayTracingService:
 
         source_points = self.sources if sources is None else list(sources)
         receiver_points = self.receivers if receivers is None else list(receivers)
+        tracing_phase = self._resolve_phase(phase)
 
         ray_path_set = self.build_ray_path_set(source_points, receiver_points)
-        return [self.trace_ray(source, receiver) for source, receiver in ray_path_set]
+        return [self.trace_ray(source, receiver, tracing_phase) for source, receiver in ray_path_set]
+
+    def _resolve_phase(self, phase: str | None) -> str:
+        """波線追跡に使う位相を解決します."""
+        candidate = self.settings.phase if phase is None else phase
+        if candidate is None or not str(candidate).strip():
+            raise ValueError("phase must be specified for ray tracing")
+        normalized = str(candidate).strip().upper()
+        if normalized not in {"P", "S"}:
+            raise ValueError(f"Unsupported phase: {candidate}")
+        return normalized
 
     def _build_ray_tracer(self) -> RayTracingFactory:
         """設定に従って tracing アルゴリズムを解決します."""

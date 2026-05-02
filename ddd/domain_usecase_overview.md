@@ -2,189 +2,179 @@
 
 ## 1. 構造図
 
-次の図は、ray_path 系と earth_model 系のクラスをパッケージ単位で見たときの依存関係です。
-ドメイン層の中心は EarthModel と RayPath で、RayTracingFactory がその両方を使って波線を更新します。
+次の図は、現行実装における主要パッケージと依存関係です。
+現在は `main.py` が composition root として CSV adapter、service、presenter を組み立て、
+`TomographyService` が ray tracing と inversion を orchestration します。
 
 ```mermaid
 flowchart LR
-    subgraph App["アプリ起動層"]
-        Main["main.py<br/>設定読込と処理開始"]
+    subgraph Bootstrap["src/seismic_tomography"]
+        Main["main.py<br/>CLI bootstrap"]
+        Settings["settings.py<br/>実行設定"]
     end
 
-    subgraph Service["src/services"]
-        ManualInput["ManualInputSettings<br/>設定の取得"]
-        Tomography["TomographyService<br/>処理全体の入口"]
-        RayTracing["RayTracingService<br/>波線計算ユースケース"]
+    subgraph Ports["src/seismic_tomography/port"]
+        EarthPort["EarthModelPort<br/>入力 port"]
+        SourcePort["SourcesPort<br/>入力 port"]
+        ReceiverPort["ReceiversPort<br/>入力 port"]
+        ResultPort["ResultPresenterPort<br/>出力 port"]
     end
 
-    subgraph Domain["src/domain"]
-        EarthModel["EarthModel<br/>速度場・不連続面・<br/>層補正の統合窓口"]
-        VelocityModel["VelocityModel 群<br/>LayeredVelocityModel<br/> / GridVelocityModel"]
-        Discontinuity["DiscontinuitySurface 群<br/>FixedDepthDiscontinuity<br/> / GriddedDiscontinuity"]
-        LayerAdjust["LayerVelocityAdjustments<br/>層ごとの倍率補正"]
-        RayPath["RayPath<br/>波線座標と交点情報"]
+    subgraph Infra["src/seismic_tomography/infra"]
+        CSVPorts["csv_ports.py<br/>CSV adapter 群"]
+    end
+
+    subgraph Presenter["src/seismic_tomography/presenter"]
+        CSVPresenter["CSVTomographyResultPresenter<br/>CSV writer"]
+    end
+
+    subgraph Services["src/seismic_tomography/services"]
+        Tomography["TomographyService<br/>全体 orchestration"]
+        RayTracing["RayTracingService<br/>波線追跡 use case"]
+        Inversion["InversionService<br/>インバージョン接続点"]
+    end
+
+    subgraph Domain["src/seismic_tomography/domain"]
+        EarthModel["EarthModel<br/>速度場・不連続面・層補正の統合窓口"]
         Factory["RayTracingFactory 群<br/>PseudoBendingAndSnellRayTracingFactory"]
+        RayPath["RayPath<br/>波線点列"]
+        Models["models.py<br/>Source / Receiver / Picking / TracedRay"]
     end
 
-    Main --> ManualInput
+    Main --> Settings
+    Main --> CSVPorts
+    Main --> CSVPresenter
+    CSVPorts --> EarthPort
+    CSVPorts --> SourcePort
+    CSVPorts --> ReceiverPort
+    CSVPresenter --> ResultPort
     Main --> Tomography
+    Tomography --> EarthPort
+    Tomography --> SourcePort
+    Tomography --> ReceiverPort
+    Tomography --> ResultPort
     Tomography --> RayTracing
+    Tomography --> Inversion
     RayTracing --> Factory
-    Factory --> RayPath
     Factory --> EarthModel
-    EarthModel --> VelocityModel
-    EarthModel --> Discontinuity
-    EarthModel --> LayerAdjust
+    Factory --> RayPath
+    Tomography --> Models
 ```
 
 ### 図の読み方
 
-- main.py は設定取得と処理開始の入口です
-- RayTracingService はユースケース単位で波線計算を呼び出すサービスです
-- RayTracingFactory はアルゴリズム本体を持つドメインサービスです
-- RayPath は計算対象そのものの座標列を持つデータ構造です
-- EarthModel は速度場、不連続面、層補正を 1 つの問い合わせ API にまとめる窓口です
+- `main.py` は依存解決だけを担当します
+- `csv_ports.py` は CSV という外部表現を domain object に変換します
+- `TomographyService` は use case の実行順序だけを担当します
+- `CSVTomographyResultPresenter` は結果保存だけを担当します
+- `InversionService` は現在、観測方程式接続の枠組みまでを担います
 
 ## 2. クラス責務の一覧
 
 | パッケージ | クラス | 主責務 | 主な入出力 |
 | --- | --- | --- | --- |
-| src/domain | RayPath | 波線座標列、端点、交点インデックス、走時の保持 | 入力: source, receiver, path / 出力: ray_path, point_at, N |
-| src/domain | EarthModel | 速度場、不連続面、層補正を合成して問い合わせる | 入力: point or points / 出力: velocity, gradient, layer index |
-| src/domain | LayeredVelocityModel | 深さ 1 次元の速度補間 | 入力: depth / 出力: velocity, depth gradient |
-| src/domain | GridVelocityModel | 3 次元グリッドの速度補間 | 入力: (colatitude, longitude, depth) / 出力: velocity, 3D gradient |
-| src/domain | FixedDepthDiscontinuity | 水平一様な境界深さの提供 | 入力: horizontal point / 出力: fixed depth |
-| src/domain | GriddedDiscontinuity | 水平位置で変わる境界深さの提供 | 入力: horizontal point / 出力: interpolated depth |
-| src/domain | LayerVelocityAdjustments | 層ごとの倍率補正の提供 | 入力: layer index, phase / 出力: factor |
-| src/domain | RayTracingFactory | 波線計算アルゴリズムの抽象窓口 | 入力: start, end / 出力: RayPath |
-| src/domain | PseudoBendingAndSnellRayTracingFactory | Snell の法則と pseudo bending による波線更新 | 入力: RayPath, EarthModel / 出力: updated RayPath |
-| src/services | RayTracingService | ユースケースとして波線計算を起動 | 入力: source, receiver / 出力: RayPath |
-| src/services | TomographyService | 全体ワークフローの入口 | 入力: settings / 出力: inversion process |
+| src/seismic_tomography/main.py | main | CLI 引数から依存を組み立てる | 入力: CLI args / 出力: service 実行 |
+| src/seismic_tomography/services | TomographyService | 入力読込、ray tracing、inversion、保存の実行順序を管理する | 入力: ports, settings / 出力: TomographyResult |
+| src/seismic_tomography/services | RayTracingService | EarthModel と端点群から RayPath を生成する | 入力: EarthModel, sources, receivers / 出力: list[RayPath] |
+| src/seismic_tomography/services | InversionService | traced rays と pickings を突き合わせ、更新結果の枠組みを返す | 入力: TracedRay, Picking, Source / 出力: InversionResult |
+| src/seismic_tomography/presenter | CSVTomographyResultPresenter | 実行結果を CSV 群へ保存する | 入力: TomographyResult, Settings / 出力: 保存先 path 一覧 |
+| src/seismic_tomography/infra | CSVEarthModelPort | EarthModel 用 CSV を EarthModel へ変換する | 入力: earth_model.csv / 出力: EarthModel |
+| src/seismic_tomography/infra | CSVSourcesPort | sources.csv と pickings.csv を Source / Picking へ変換する | 入力: sources.csv, pickings.csv / 出力: list[Source], list[Picking] |
+| src/seismic_tomography/infra | CSVReceiversPort | receivers.csv を Receiver へ変換する | 入力: receivers.csv / 出力: list[Receiver] |
+| src/seismic_tomography/domain | EarthModel | 速度場、不連続面、層補正を統合して問い合わせる | 入力: point / 出力: velocity, gradient, layer index |
+| src/seismic_tomography/domain | RayTracingFactory | 波線計算アルゴリズムの抽象窓口 | 入力: start, end / 出力: RayPath |
+| src/seismic_tomography/domain | RayPath | 波線点列と交点情報を保持する | 入力: source, receiver, path / 出力: ray_path |
 
-## 3. 現在のユースケースのシーケンス図
+## 3. 現行実装の全体シーケンス図
 
-これは 1 つの震源と 1 つの観測点から波線を 1 本計算する、現在の責務分解に基づくシーケンスです。
-ポイントは、EarthModel が現在は 1 点ずつ問い合わせる窓口であることです。
+次の図は、CLI 実行から CSV 保存までを含む現行実装の全体シーケンスです。
+inversion は settings に応じて実行され、結果保存は presenter が担います。
 
 ```mermaid
 sequenceDiagram
     actor User as 利用者
+    participant Main as main.py
+    participant EP as CSVEarthModelPort
+    participant SP as CSVSourcesPort
+    participant RP as CSVReceiversPort
+    participant TS as TomographyService
     participant RTS as RayTracingService
-    participant Factory as PseudoBendingAndSnellRayTracingFactory
-    participant RP as RayPath
-    participant EM as EarthModel
-    participant VM as VelocityModel
-    participant DS as DiscontinuitySurface
+    participant IS as InversionService
+    participant PR as CSVTomographyResultPresenter
+    participant Out as output/*.csv
 
-    User->>RTS: trace_ray(source, receiver)
-    RTS->>Factory: create_ray(source, receiver)
-    Factory->>RP: from_endpoints(source, receiver)
-    RP-->>Factory: 初期 RayPath
+    User->>Main: CLI 引数で実行
+    Main->>Main: Settings を構築
+    Main->>EP: EarthModel 用 adapter を生成
+    Main->>SP: Sources / Pickings 用 adapter を生成
+    Main->>RP: Receivers 用 adapter を生成
+    Main->>PR: CSV presenter を生成
+    Main->>TS: settings と ports を注入して生成
 
-    Factory->>Factory: _add_discontinuities_cross_point(ray_path)
-    Factory->>EM: discontinuity_depth(name, point)
-    EM->>DS: depth_at(horizontal_point)
-    DS-->>EM: depth
-    EM-->>Factory: depth
+    Main->>TS: run()
+    TS->>EP: read_earth_model()
+    EP-->>TS: EarthModel
+    TS->>SP: read_sources_and_pickings()
+    SP-->>TS: sources, pickings
+    TS->>RP: read_receivers()
+    RP-->>TS: receivers
 
-    loop 収束するまで反復
-        Factory->>Factory: _snell_law(ray_path)
-        Factory->>EM: velocity_at(point, phase)
-        EM->>VM: velocity_at(point, phase)
-        VM-->>EM: base_velocity
-        EM-->>Factory: velocity
-
-        Factory->>Factory: _pseudo_bending(ray_path)
-        Factory->>EM: gradient_at(point, phase)
-        EM->>VM: gradient_at(point, phase)
-        VM-->>EM: base_gradient
-        EM-->>Factory: gradient
+    alt ray tracing が有効
+        TS->>RTS: create_rays()
+        RTS-->>TS: RayPath 一覧
+        TS->>TS: source_id と receiver_id を付与して TracedRay 化
     end
 
-    Factory-->>RTS: RayPath
-    RTS-->>User: 計算済み RayPath
+    alt inversion が有効
+        TS->>IS: run(traced_rays, pickings, sources)
+        IS-->>TS: InversionResult
+    end
+
+    TS-->>Main: TomographyResult
+    Main->>TS: save_results(result)
+    TS->>PR: present(result, settings)
+    PR->>Out: run_summary.csv を保存
+    PR->>Out: ray_paths.csv を保存
+    PR->>Out: pickings.csv を保存
+    PR->>Out: inversion_summary.csv などを保存
+    PR-->>TS: 保存先 path 一覧
+    TS-->>Main: 保存先 path 一覧
+    Main-->>User: 件数と保存先を表示
 ```
 
 ### このシーケンスの意味
 
-- RayTracingService はユースケースの入口だけを担当します
-- 実際の数値更新は RayTracingFactory に集まります
-- EarthModel は、Factory が必要とする速度や境界深さを返す問い合わせ窓口です
-- 現状の設計では、速度も勾配も点単位で取得する前提が強いです
+- `main.py` は実行時設定と依存解決だけを持ちます
+- `TomographyService` は orchestration に集中し、CSV の読み書きを直接知りません
+- `InversionService` は今後 solver 本体を置く位置としてすでに接続されています
+- `CSVTomographyResultPresenter` により、保存形式の変更は service から分離されています
 
-## 4. 提案後のユースケースのシーケンス図
+## 4. 現行実装における読み手の着眼点
 
-次の図は、EarthModel を batch-first API へ拡張した後に想定するシーケンスです。
-RayPath の ray_path 配列をそのまま EarthModel へ流し込み、経路点全体をまとめて評価します。
+### まず追うべき流れ
 
-```mermaid
-sequenceDiagram
-    actor User as 利用者
-    participant RTS as RayTracingService
-    participant Factory as PseudoBendingAndSnellRayTracingFactory
-    participant RP as RayPath
-    participant EM as EarthModel
-    participant VM as VelocityModel
-    participant DS as DiscontinuitySurface
+- 外部入力は `csv_ports.py` で domain object に変換される
+- use case の順序は `TomographyService` に集約される
+- 結果保存は `CSVTomographyResultPresenter` に委譲される
 
-    User->>RTS: trace_ray(source, receiver)
-    RTS->>Factory: create_ray(source, receiver)
-    Factory->>RP: from_endpoints(source, receiver)
-    RP-->>Factory: ray_path.ray_path shape (N, 3)
+### 数値アルゴリズムを実装する場所
 
-    Factory->>EM: layer_indices_at(points)
-    EM->>DS: depths_at(horizontal_points)
-    DS-->>EM: depths
-    EM-->>Factory: layer indices
+- 波線追跡の数値本体は `PseudoBendingAndSnellRayTracingFactory` に入れる
+- インバージョンの solver 本体は `InversionService` に入れる
 
-    loop 収束するまで反復
-        Factory->>EM: velocities_at(points, phase)
-        EM->>VM: velocities_at(points, phase)
-        VM-->>EM: velocity array
-        EM-->>Factory: velocity array
+### 運用上の見方
 
-        Factory->>EM: gradients_at(points, phase)
-        EM->>VM: gradients_at(points, phase)
-        VM-->>EM: gradient array
-        EM-->>Factory: gradient array
+- CSV schema を変えるときは `csv_ports.py` と README を見る
+- 出力形式を変えるときは presenter だけを直せばよい
+- orchestration を変えるときは `TomographyService` を見る
 
-        Factory->>RP: update_path(new_points)
-    end
+## 5. 読み手が押さえるべき要点
 
-    Factory-->>RTS: RayPath
-    RTS-->>User: 計算済み RayPath
-```
+このプロジェクトでは、地球モデル、波線、観測走時、出力保存を別責務に分けつつ、
+`TomographyService` がそれらを一本のワークフローへ束ねています。
 
-### この提案シーケンスの意味
+設計上の中心は次の 3 行に集約できます。
 
-- RayPath はすでに (N, 3) を持っているため、EarthModel にそのまま渡せます
-- EarthModel は複数点分の速度、勾配、層番号をまとめて返します
-- Factory は Python の for loop で点ごとに問い合わせる代わりに、配列全体を受けて経路更新に集中できます
-- この分離により、速度モデル側の NumPy 最適化がそのまま ray tracing に効きやすくなります
-
-## 5. 利用者・運用者向けの見方
-
-### 初期モデルだけ扱うとき
-
-- 深さだけで速度を持つなら LayeredVelocityModel を使います
-- 不連続面が一様なら FixedDepthDiscontinuity を使います
-
-### 実運用に近い 3 次元モデルを扱うとき
-
-- 横方向変化も必要なら GridVelocityModel を使います
-- モホ面などが場所で変わるなら GriddedDiscontinuity を使います
-
-### 波線計算アルゴリズムを実装するとき
-
-- 数値ループの内側では RayPath.ray_path をまとめて EarthModel に渡す設計を優先します
-- EarthModel の scalar API はデバッグ、テスト、単発確認用と考えると役割分担が明確です
-
-## 6. 読み手が押さえるべき要点
-
-このプロジェクトでは、地球モデルと波線は別オブジェクトですが、数値計算上はかなり密接に連携します。
-そのため、責務の分離は保ちつつ、データ受け渡しの単位は ndarray に揃えるのが最も自然です。
-
-言い換えると、設計上の中心は次の 2 行に集約できます。
-
-- RayPath は、どの点列を今の波線として扱うかを持つ
-- EarthModel は、その点列に対して何の物理量を返すかを持つ
+- ports は外部表現を domain object へ変換する
+- services は use case の順序を管理する
+- presenter は結果を外部表現へ戻す

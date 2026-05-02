@@ -6,6 +6,8 @@ from typing import TypeAlias
 import numpy as np
 from numpy.typing import NDArray
 
+from seismic_tomography.domain.ray_tracing.ray_path import RayPath
+
 
 Point3: TypeAlias = NDArray[np.float64]
 
@@ -18,13 +20,20 @@ def _as_point3(point: Point3 | np.ndarray | list[float] | tuple[float, ...]) -> 
     return array
 
 
+def _normalize_phase(phase: str) -> str:
+    """観測位相を大文字化し、サポート対象かを検証します."""
+    normalized = str(phase).strip().upper()
+    if normalized not in {"P", "S"}:
+        raise ValueError(f"Unsupported phase: {phase}")
+    return normalized
+
+
 @dataclass(slots=True)
 class Source:
     """インターフェイス層から流れてくる震源情報を表すデータモデルです."""
 
     identifier: str
     location: Point3
-    phase: str = "P"
 
     def __post_init__(self) -> None:
         self.location = _as_point3(self.location)
@@ -37,7 +46,10 @@ class Picking:
     source_id: str
     receiver_id: str
     travel_time: float
-    phase: str = "P"
+    phase: str
+
+    def __post_init__(self) -> None:
+        self.phase = _normalize_phase(self.phase)
 
 
 @dataclass(slots=True)
@@ -49,3 +61,16 @@ class Receiver:
 
     def __post_init__(self) -> None:
         self.location = _as_point3(self.location)
+
+
+@dataclass(slots=True)
+class TracedRay:
+    """震源 ID、観測点 ID と RayPath を束ねたトレース結果です."""
+
+    source_id: str
+    receiver_id: str
+    ray_path: RayPath
+
+    @property
+    def phase(self) -> str:
+        return self.ray_path.phase

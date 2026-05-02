@@ -25,6 +25,7 @@ def test_coordinate_accessors_expose_colatitude_longitude_depth_order() -> None:
     ray_path = RayPath.from_endpoints(
         source=[10.0, 20.0, 300.0],
         receiver=[11.0, 21.0, 0.0],
+        phase="P",
     )
 
     assert RayPath.coordinate_labels() == ("colatitude", "longitude", "depth")
@@ -39,6 +40,7 @@ def test_update_path_rejects_order_that_breaks_receiver_source_contract() -> Non
     ray_path = RayPath.from_endpoints(
         source=[10.0, 20.0, 300.0],
         receiver=[11.0, 21.0, 0.0],
+        phase="P",
     )
 
     with pytest.raises(ValueError, match="ray_path must start at receiver"):
@@ -55,7 +57,7 @@ def test_update_path_rejects_order_that_breaks_receiver_source_contract() -> Non
 def test_init_rejects_non_3d_points() -> None:
     # 解析対象は 3 次元空間前提なので、端点は shape (3,) に限定します。
     with pytest.raises(ValueError, match=r"Expected shape \(3,\)"):
-        RayPath.from_endpoints(source=[10.0, 20.0], receiver=[11.0, 21.0, 0.0])
+        RayPath.from_endpoints(source=[10.0, 20.0], receiver=[11.0, 21.0, 0.0], phase="P")
 
 
 def test_update_discontinuity_cross_index_accepts_none_and_index_array() -> None:
@@ -63,6 +65,7 @@ def test_update_discontinuity_cross_index_accepts_none_and_index_array() -> None
     ray_path = RayPath.from_endpoints(
         source=[10.0, 20.0, 300.0],
         receiver=[11.0, 21.0, 0.0],
+        phase="P",
     )
 
     ray_path.update_discontinuity_cross_index([3, 7])

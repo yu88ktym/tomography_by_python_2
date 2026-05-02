@@ -8,8 +8,12 @@ from seismic_tomography.domain.ray_tracing.ray_path import RayPath
 from seismic_tomography.services.ray_tracing_service import RayTracingService
 
 
-def build_settings(ray_solver_algorithm: str = "pseudo_bending", max_iterations: int = 3) -> SimpleNamespace:
-    return SimpleNamespace(ray_solver_algorithm=ray_solver_algorithm, max_iterations=max_iterations)
+def build_settings(
+    ray_solver_algorithm: str = "pseudo_bending",
+    max_iterations: int = 3,
+    phase: str | None = None,
+) -> SimpleNamespace:
+    return SimpleNamespace(ray_solver_algorithm=ray_solver_algorithm, max_iterations=max_iterations, phase=phase)
 
 
 def build_earth_model() -> EarthModel:
@@ -56,6 +60,7 @@ def test_trace_ray_returns_ray_path_for_supported_algorithm() -> None:
     ray_path = service.trace_ray(
         source=np.array([10.0, 20.0, 300.0]),
         receiver=np.array([11.0, 21.0, 0.0]),
+        phase="P",
     )
 
     assert isinstance(ray_path, RayPath)
@@ -79,4 +84,18 @@ def test_trace_ray_rejects_unsupported_algorithm() -> None:
         service.trace_ray(
             source=np.array([10.0, 20.0, 300.0]),
             receiver=np.array([11.0, 21.0, 0.0]),
+            phase="P",
         )
+
+
+def test_create_rays_requires_explicit_phase_when_settings_do_not_define_it() -> None:
+    service = RayTracingService(
+        earth_model=build_earth_model(),
+        ray_solver=None,
+        sources=[np.array([10.0, 20.0, 300.0])],
+        receivers=[np.array([11.0, 21.0, 0.0])],
+        settings=build_settings(phase=None),
+    )
+
+    with pytest.raises(ValueError, match="phase must be specified"):
+        service.create_rays()

@@ -13,7 +13,7 @@ class RayTracingFactory(ABC):
         self.max_iterations = max_iterations
         
     @abstractmethod
-    def create_ray(self, start_point, end_point) -> RayPath:
+    def create_ray(self, start_point, end_point, phase: str) -> RayPath:
         """settingsで指定されたアルゴリズムに基づいて、地震波の経路を計算するためのメソッドです。"""
         ...
     
@@ -28,11 +28,11 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
     地震波速度不連続境界を含む構造における波線経路を正確に計算することができます。
     """
     
-    def create_ray(self, start_point, end_point) -> RayPath:
+    def create_ray(self, start_point, end_point, phase: str) -> RayPath:
         """
         地震波線の最小経路を計算するためのアルゴリズムを実装します。
         """
-        ray_path = RayPath.from_endpoints(start_point, end_point)
+        ray_path = RayPath.from_endpoints(start_point, end_point, phase=phase)
         self._add_discontinuities_cross_point(ray_path)
         
         for iteration in range(self.max_iterations):
