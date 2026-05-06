@@ -1,10 +1,29 @@
 # DDD Documents
 
-このフォルダは、src 配下の主要ドメインオブジェクトと、EarthModel の今後の API 方針を理解するための補助資料です。
+このフォルダは、現在の実装を読み解くための補助資料です。
+設計案や将来構想ではなく、src 配下にある現行コードの責務分担、入出力、制約をまとめています。
 
-- [earth_model_api_design.md](earth_model_api_design.md)
-  EarthModel を NumPy 中心に再設計する場合の API 形、設計意図、段階的な移行方針を整理しています。
+## 各資料の役割
+
 - [domain_usecase_overview.md](domain_usecase_overview.md)
-  ray_path 系と earth_model 系の構造図、クラス責務、実際のユースケースのシーケンス図をまとめています。
+  現在の package 構成、port と adapter の関係、TomographyService を中心にした実行シーケンスをまとめています。
+- [earth_model_api.md](earth_model_api.md)
+  現行 EarthModel 実装の API リファレンスです。
+  1 次元速度モデル、3 次元速度グリッド、不連続面、層補正がどのように組み合わされているかを整理しています。
+- [domain_layer_reference.md](domain_layer_reference.md)
+  Source / Receiver / Picking / TracedRay / RayPath / RayTracingFactory など、ドメイン層の主要クラスと最小実験の読み方をまとめています。
 
-利用の順序としては、最初に domain_usecase_overview を読み、次に earth_model_api_design を読むと流れが追いやすいです。
+## 読み順
+
+1. まず [domain_usecase_overview.md](domain_usecase_overview.md) で全体フローを確認する
+2. 次に [earth_model_api.md](earth_model_api.md) で EarthModel の問い合わせ API を把握する
+3. 最後に [domain_layer_reference.md](domain_layer_reference.md) で個別のドメインクラスを確認する
+
+## この資料が前提にしている現状
+
+- 実行入口は [src/seismic_tomography/main.py](../src/seismic_tomography/main.py)
+- 入力 adapter は [src/seismic_tomography/infra/csv_ports.py](../src/seismic_tomography/infra/csv_ports.py)
+- orchestration は [src/seismic_tomography/services/tomography_service.py](../src/seismic_tomography/services/tomography_service.py)
+- 波線追跡アルゴリズム本体とインバージョン solver 本体は未実装の scaffold を含みます
+
+そのため、このフォルダの文書も「完成済み機能」と「拡張予定の接続点」を区別して記述しています。

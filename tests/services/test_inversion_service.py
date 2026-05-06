@@ -1,5 +1,5 @@
 from seismic_tomography.domain.models import Picking, Source, TracedRay
-from seismic_tomography.domain.ray_tracing.ray_path import RayPath
+from seismic_tomography.domain.ray_path import RayPath
 from seismic_tomography.services.inversion_service import InversionService
 from seismic_tomography.settings import Settings
 

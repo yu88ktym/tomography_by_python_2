@@ -9,7 +9,9 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "matplotlib>=3.9.2",
     "numpy>=2.3.3",
+    "pyqt5>=5.15.11",
     "pytest>=8.4.2",
     "scipy>=1.16.2",
 ]
@@ -19,6 +21,9 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"seismic_tomography.experiments.domain_layer" = ["*.json"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]

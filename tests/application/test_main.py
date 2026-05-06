@@ -1,6 +1,8 @@
 from pathlib import Path
 
+from seismic_tomography.advanced_settings import RayTracingAdvancedSettings
 from seismic_tomography.main import build_argument_parser, build_tomography_service, main
+from seismic_tomography.settings import Settings
 
 
 def write_csv(path: Path, header: str, rows: list[str]) -> None:
@@ -68,3 +70,35 @@ def test_main_runs_and_writes_output_csv(tmp_path: Path) -> None:
     assert (tmp_path / "output" / "run_summary.csv").exists()
     assert (tmp_path / "output" / "ray_paths.csv").exists()
     assert (tmp_path / "output" / "inversion_summary.csv").exists()
+
+
+def test_build_argument_parser_keeps_settings_defaults_when_cli_omits_them() -> None:
+    parser = build_argument_parser()
+
+    args = parser.parse_args([])
+    settings = build_tomography_service(args).settings
+    default_settings = Settings()
+
+    assert settings.enable_ray_tracing == default_settings.enable_ray_tracing
+    assert settings.ray_solver_algorithm == default_settings.ray_solver_algorithm
+    assert settings.inversion_algorithm == default_settings.inversion_algorithm
+    assert settings.max_iterations == default_settings.max_iterations
+    assert settings.ray_tracing_advanced_settings == default_settings.ray_tracing_advanced_settings
+
+
+def test_settings_from_mapping_reads_nested_ray_tracing_advanced_settings() -> None:
+    settings = Settings.from_mapping(
+        {
+            "max_iterations": 12,
+            "ray_tracing_advanced_settings": {
+                "pseudo_bending_epsilon": 1.0e-10,
+                "pseudo_bending_fixed_point_steps": 4,
+            },
+        }
+    )
+
+    assert settings.max_iterations == 12
+    assert settings.ray_tracing_advanced_settings == RayTracingAdvancedSettings(
+        pseudo_bending_epsilon=1.0e-10,
+        pseudo_bending_fixed_point_steps=4,
+    )

@@ -117,3 +117,36 @@ def test_layer_adjustments_reject_large_perturbations() -> None:
     # 層補正の暴走を防ぐため、仕様上の上限を超える補正率は受け入れません。
     with pytest.raises(ValueError, match=r"exceeds \+/-10%"):
         LayerVelocityAdjustments({0: {"P": 0.11}})
+
+
+def test_batch_queries_return_vectorized_velocities_gradients_and_layer_indices() -> None:
+    model = EarthModel.from_depth_profile(
+        depths=[0.0, 100.0, 200.0],
+        p_velocities=[6.0, 8.0, 10.0],
+        s_velocities=[3.5, 4.5, 5.5],
+        discontinuities=[FixedDepthDiscontinuity(name="moho", depth=35.0)],
+        layer_adjustments=LayerVelocityAdjustments({1: {"P": 0.10}}),
+    )
+
+    points = np.array(
+        [
+            [30.0, 140.0, 20.0],
+            [30.0, 140.0, 50.0],
+        ]
+    )
+
+    velocities = model.velocities_at(points, "P")
+    gradients = model.gradients_at(points, "P")
+    layer_indices = model.layer_indices_at(points)
+
+    np.testing.assert_allclose(velocities, np.array([6.4, 7.7]))
+    np.testing.assert_allclose(
+        gradients,
+        np.array(
+            [
+                [0.0, 0.0, 0.02],
+                [0.0, 0.0, 0.022],
+            ]
+        ),
+    )
+    np.testing.assert_array_equal(layer_indices, np.array([0, 1], dtype=np.int64))

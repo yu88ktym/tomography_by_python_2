@@ -1,0 +1,48 @@
+{
+    "default_velocity_model": {
+        "depths": [
+            0.0,
+            40.0,
+            100.0,
+            180.0,
+            280.0,
+            420.0,
+            600.0
+        ],
+        "p_velocities": [
+            4.8,
+            4.8,
+            4.8,
+            4.8,
+            10.2,
+            10.2,
+            10.2
+        ],
+        "s_velocities": [
+            2.8,
+            2.8,
+            2.8,
+            2.8,
+            5.8,
+            5.8,
+            5.8
+        ]
+    },
+    "simulation_parameters": [
+        {
+            "name": "baseline",
+            "source_depth_km": 200.0,
+            "horizontal_distance_to_depth_ratio": 5.0
+        },
+        {
+            "name": "deeper-source",
+            "source_depth_km": 260.0,
+            "horizontal_distance_to_depth_ratio": 4.0
+        },
+        {
+            "name": "wide-offset",
+            "source_depth_km": 160.0,
+            "horizontal_distance_to_depth_ratio": 7.0
+        }
+    ]
+}

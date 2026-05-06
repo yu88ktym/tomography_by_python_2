@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from seismic_tomography.domain.models import Picking, TracedRay
-from seismic_tomography.domain.ray_tracing.ray_path import RayPath
+from seismic_tomography.domain.ray_path import RayPath
 from seismic_tomography.presenter.csv_tomography_result_presenter import CSVTomographyResultPresenter
 from seismic_tomography.services.inversion_service import InversionResult, VelocityUpdate
 from seismic_tomography.services.tomography_service import TomographyResult

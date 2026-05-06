@@ -1,7 +1,31 @@
 import numpy as np
 import pytest
 
-from seismic_tomography.domain.ray_tracing.ray_path import RayPath
+from seismic_tomography.domain.earth_model.earth_model import EarthModel
+from seismic_tomography.domain.ray_path import RayPath
+
+
+def _analytic_travel_time_for_linear_depth_velocity(ray_path: RayPath, a: float, b: float) -> float:
+    segment_vectors = np.diff(ray_path.ray_path, axis=0)
+    segment_lengths = np.linalg.norm(segment_vectors, axis=1)
+    start_depths = ray_path.ray_path[:-1, RayPath.DEPTH_INDEX]
+    end_depths = ray_path.ray_path[1:, RayPath.DEPTH_INDEX]
+    start_velocities = a * start_depths + b
+    end_velocities = a * end_depths + b
+    delta_velocities = end_velocities - start_velocities
+    segment_times = np.empty_like(segment_lengths, dtype=np.float64)
+    constant_mask = np.abs(delta_velocities) <= 1.0e-12
+    segment_times[constant_mask] = segment_lengths[constant_mask] / start_velocities[constant_mask]
+
+    varying_mask = ~constant_mask
+    if np.any(varying_mask):
+        segment_times[varying_mask] = (
+            segment_lengths[varying_mask]
+            * np.log(end_velocities[varying_mask] / start_velocities[varying_mask])
+            / delta_velocities[varying_mask]
+        )
+
+    return float(np.sum(segment_times))
 
 
 def test_from_endpoints_builds_receiver_to_source_path() -> None:
@@ -75,3 +99,38 @@ def test_update_discontinuity_cross_index_accepts_none_and_index_array() -> None
     ray_path.update_discontinuity_cross_index(None)
     assert ray_path.discontinuity_cross_index is None
     assert ray_path.M == 0
+
+
+def test_cal_travel_time_matches_linear_depth_velocity_closed_form_for_various_a_b() -> None:
+    a_b_pairs = (
+        (0.0, 4.5),
+        (0.002, 4.8),
+        (0.005, 5.0),
+        (0.01, 5.5),
+    )
+    ray_path = RayPath(
+        phase="P",
+        receiver=np.array([0.0, 0.0, 0.0]),
+        source=np.array([180.0, 0.0, 150.0]),
+        ray_path=np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [45.0, 0.0, 60.0],
+                [120.0, 0.0, 110.0],
+                [180.0, 0.0, 150.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+    errors: list[float] = []
+
+    for a, b in a_b_pairs:
+        depths = np.array([0.0, 50.0, 100.0, 150.0, 250.0], dtype=np.float64)
+        p_velocities = a * depths + b
+        s_velocities = 0.6 * p_velocities
+        earth_model = EarthModel.from_depth_profile(depths=depths, p_velocities=p_velocities, s_velocities=s_velocities)
+        expected = _analytic_travel_time_for_linear_depth_velocity(ray_path, a=a, b=b)
+        actual = ray_path.cal_travel_time(earth_model)
+        errors.append(actual - expected)
+
+    np.testing.assert_allclose(errors, np.zeros(len(errors)), atol=1.0e-12, rtol=0.0)

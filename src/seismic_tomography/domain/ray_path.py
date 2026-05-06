@@ -4,8 +4,35 @@ from typing import TypeAlias
 import numpy as np
 from numpy.typing import NDArray
 
+from seismic_tomography.domain.earth_model.earth_model import EarthModel
 
 IndexArray: TypeAlias = NDArray[np.int64]
+
+
+def _segment_travel_times_with_linear_velocity(
+    segment_lengths: NDArray[np.float64],
+    start_velocities: NDArray[np.float64],
+    end_velocities: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """各セグメントで速度が線形に変化すると仮定したときの理論走時を返します。"""
+    if np.any(start_velocities <= 0.0) or np.any(end_velocities <= 0.0):
+        raise ValueError("velocities must be positive to calculate travel time")
+
+    delta_velocities = end_velocities - start_velocities
+    segment_times = np.empty_like(segment_lengths, dtype=np.float64)
+    constant_mask = np.abs(delta_velocities) <= 1.0e-12
+    segment_times[constant_mask] = segment_lengths[constant_mask] / start_velocities[constant_mask]
+
+    varying_mask = ~constant_mask
+    if np.any(varying_mask):
+        start = start_velocities[varying_mask]
+        delta = delta_velocities[varying_mask]
+        ratio_minus_one = delta / start
+        segment_times[varying_mask] = (
+            segment_lengths[varying_mask] * np.log1p(ratio_minus_one) / delta
+        )
+
+    return segment_times
 
 def _as_point3(point: NDArray[np.float64] | np.ndarray | list[float] | tuple[float, ...]) -> NDArray[np.float64]:
     # 与えられた点の座標を3次元のNumPy配列に変換します。
@@ -169,6 +196,26 @@ class RayPath:
             raise ValueError("ray_path must start at receiver")
         if not np.allclose(self.last_point, self.source):
             raise ValueError("ray_path must end at source")
+        
+    def cal_travel_time(self, earth_model: EarthModel) -> float:
+        """
+        ray_pathを構成する点の座標を使用して、地震波の走時を計算します。
+        各セグメント内で速度が線形に変化すると仮定した理論走時を、端点速度から厳密積分して求めます。
+        深さ1次元の線形速度プロファイルでは、各セグメントの理論走時を丸め誤差以外なく再現できます。
+        """
+        if self.N == 0:
+            return 0.0
+
+        velocities = earth_model.velocities_at(self.ray_path, phase=self.phase)
+        segment_lengths = np.linalg.norm(np.diff(self.ray_path, axis=0), axis=1)
+        segment_times = _segment_travel_times_with_linear_velocity(
+            segment_lengths=segment_lengths,
+            start_velocities=velocities[:-1],
+            end_velocities=velocities[1:],
+        )
+        travel_time = np.sum(segment_times)
+        self.travel_time = float(travel_time)
+        return self.travel_time
 
 if __name__ == "__main__":
     # 試験用のコードをここに記述します。

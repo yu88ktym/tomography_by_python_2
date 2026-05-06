@@ -78,6 +78,8 @@ class InversionService:
         traced_rays: Sequence[TracedRay],
         pickings: Sequence[Picking],
         sources: Sequence[Source],
+        solve_velocity: bool | None = None,
+        solve_hypocenters: bool | None = None,
     ) -> InversionResult:
         if not (self.settings.solve_velocity or self.settings.solve_hypocenters):
             return InversionResult(

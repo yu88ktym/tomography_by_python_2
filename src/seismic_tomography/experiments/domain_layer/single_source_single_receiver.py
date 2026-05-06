@@ -26,7 +26,7 @@ from seismic_tomography.domain.earth_model.earth_model import (
     LayerVelocityAdjustments,
 )
 from seismic_tomography.domain.models import Picking, Receiver, Source, TracedRay
-from seismic_tomography.domain.ray_tracing.ray_path import RayPath
+from seismic_tomography.domain.ray_path import RayPath
 
 
 Point3: TypeAlias = NDArray[np.float64]
@@ -81,12 +81,14 @@ def build_demo_observation() -> tuple[Source, Receiver, Picking]:
 
 def interpolate_point_at_depth(receiver: Point3, source: Point3, target_depth: float) -> Point3:
     """
-    receiver と source を結ぶ直線上で、指定深さにある点を返します。
+    receiver と source を結ぶ直線上で、指定深さにある点を返すテスト
+    汎用性はないですが、単純なケースでの動作確認用です。
     ※このプログラム内のシミュレーション用関数であり、本体プログラムには影響しません。
     """
     receiver_depth = float(receiver[2])
     source_depth = float(source[2])
     if np.isclose(receiver_depth, source_depth):
+        # np.isclose: 浮動小数点の近似比較をboolで返す。精度＝絶対誤差 1e-09、相対誤差 1e-09 
         raise ValueError("receiver and source must have different depths")
 
     ratio = (target_depth - receiver_depth) / (source_depth - receiver_depth)
@@ -94,7 +96,6 @@ def interpolate_point_at_depth(receiver: Point3, source: Point3, target_depth: f
         raise ValueError("target_depth must lie between receiver and source depths")
 
     return np.asarray(receiver + ratio * (source - receiver), dtype=np.float64)
-
 
 def build_demo_ray_path(source: Source, receiver: Receiver, picking: Picking, earth_model: EarthModel) -> RayPath:
     """

@@ -2,18 +2,25 @@ from __future__ import annotations
 
 from typing import Protocol, Sequence
 
+from seismic_tomography.advanced_settings import RayTracingAdvancedSettings
 from seismic_tomography.domain.earth_model.earth_model import EarthModel
 from seismic_tomography.domain.ray_tracing.ray_tracing_factory import (
     PseudoBendingAndSnellRayTracingFactory,
     RayTracingFactory,
 )
-from seismic_tomography.domain.ray_tracing.ray_path import RayPath
+from seismic_tomography.domain.ray_path import RayPath
 
 
 class RayTracingSettings(Protocol):
     ray_solver_algorithm: str
     max_iterations: int
     phase: str | None
+    update_scale_start: float
+    update_scale_end: float
+    convergence_tolerance: float
+    initial_turning_depth_ratio: float
+    max_point_count: int
+    ray_tracing_advanced_settings: RayTracingAdvancedSettings
 
 
 class RayTracingService:
@@ -49,11 +56,22 @@ class RayTracingService:
                 ray_path_set.append((s, r))
         return ray_path_set
 
-    def trace_ray(self, source, receiver, phase: str) -> RayPath:
-        """単一の震源と観測点に対して波線を 1 本計算します."""
-        return self._build_ray_tracer().create_ray(source, receiver, phase)
+    def trace_ray(self, source, receiver, phase: str, observed_travel_time: float) -> RayPath:
+        """単一の震源と観測点に対して波線を 1 本計算します。"""
+        return self._build_ray_tracer().create_ray(
+            source,
+            receiver,
+            phase,
+            observed_travel_time=float(observed_travel_time),
+        )
 
-    def create_rays(self, sources=None, receivers=None, phase: str | None = None) -> list[RayPath]:
+    def create_rays(
+        self,
+        observed_travel_time: float,
+        sources=None,
+        receivers=None,
+        phase: str | None = None,
+    ) -> list[RayPath]:
         """
         input:
             sources: 震源の位置情報一覧
@@ -71,7 +89,10 @@ class RayTracingService:
         tracing_phase = self._resolve_phase(phase)
 
         ray_path_set = self.build_ray_path_set(source_points, receiver_points)
-        return [self.trace_ray(source, receiver, tracing_phase) for source, receiver in ray_path_set]
+        return [
+            self.trace_ray(source, receiver, tracing_phase, observed_travel_time=observed_travel_time)
+            for source, receiver in ray_path_set
+        ]
 
     def _resolve_phase(self, phase: str | None) -> str:
         """波線追跡に使う位相を解決します."""
@@ -92,6 +113,13 @@ class RayTracingService:
             return PseudoBendingAndSnellRayTracingFactory(
                 earth_model=self.earth_model,
                 max_iterations=self.settings.max_iterations,
+                update_scale_start=self.settings.update_scale_start,
+                update_scale_end=self.settings.update_scale_end,
+                convergence_tolerance=self.settings.convergence_tolerance,
+                initial_turning_depth_ratio=self.settings.initial_turning_depth_ratio,
+                max_point_count=self.settings.max_point_count,
+                pseudo_bending_epsilon=self.settings.ray_tracing_advanced_settings.pseudo_bending_epsilon,
+                pseudo_bending_fixed_point_steps=self.settings.ray_tracing_advanced_settings.pseudo_bending_fixed_point_steps,
             )
 
         raise ValueError(f"Unsupported ray solver algorithm: {self.settings.ray_solver_algorithm}")

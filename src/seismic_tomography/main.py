@@ -15,6 +15,7 @@ from seismic_tomography.settings import Settings
 
 def build_argument_parser() -> ArgumentParser:
     """CLI 引数の定義を返します."""
+    default_settings = Settings()
     parser = ArgumentParser(description="Run the seismic tomography workflow")
     parser.add_argument("--earth-model-csv", default="input/earth_model.csv")
     parser.add_argument("--sources-csv", default="input/sources.csv")
@@ -23,26 +24,45 @@ def build_argument_parser() -> ArgumentParser:
     parser.add_argument("--discontinuities-csv", default="input/discontinuities.csv")
     parser.add_argument("--output-dir", default="output")
     parser.add_argument("--phase")
-    parser.add_argument("--ray-solver-algorithm", default="pseudo_bending")
-    parser.add_argument("--inversion-algorithm", default="lsqr")
-    parser.add_argument("--solve-velocity", action="store_true")
-    parser.add_argument("--solve-hypocenters", action="store_true")
-    parser.add_argument("--max-iterations", type=int, default=100)
-    parser.add_argument("--disable-ray-tracing", action="store_true")
+    parser.add_argument("--ray-solver-algorithm", default=None)
+    parser.add_argument("--inversion-algorithm", default=None)
+    parser.add_argument("--solve-velocity", dest="solve_velocity", action="store_true", default=None)
+    parser.add_argument("--no-solve-velocity", dest="solve_velocity", action="store_false")
+    parser.add_argument("--solve-hypocenters", dest="solve_hypocenters", action="store_true", default=None)
+    parser.add_argument("--no-solve-hypocenters", dest="solve_hypocenters", action="store_false")
+    parser.add_argument("--max-iterations", type=int, default=None)
+    parser.add_argument("--enable-ray-tracing", dest="enable_ray_tracing", action="store_true", default=None)
+    parser.add_argument("--disable-ray-tracing", dest="enable_ray_tracing", action="store_false")
+    parser.set_defaults(
+        phase=default_settings.phase,
+        ray_solver_algorithm=None,
+        inversion_algorithm=None,
+        solve_velocity=None,
+        solve_hypocenters=None,
+        max_iterations=None,
+        enable_ray_tracing=None,
+    )
     return parser
 
 
 def build_settings_from_args(args: Namespace) -> Settings:
     """CLI 引数を Settings へ変換します."""
-    return Settings(
-        enable_ray_tracing=not args.disable_ray_tracing,
-        phase=args.phase,
-        solve_velocity=args.solve_velocity,
-        solve_hypocenters=args.solve_hypocenters,
-        ray_solver_algorithm=args.ray_solver_algorithm,
-        inversion_algorithm=args.inversion_algorithm,
-        max_iterations=args.max_iterations,
-    )
+    settings_kwargs = {}
+    if args.enable_ray_tracing is not None:
+        settings_kwargs["enable_ray_tracing"] = args.enable_ray_tracing
+    if args.phase is not None:
+        settings_kwargs["phase"] = args.phase
+    if args.solve_velocity is not None:
+        settings_kwargs["solve_velocity"] = args.solve_velocity
+    if args.solve_hypocenters is not None:
+        settings_kwargs["solve_hypocenters"] = args.solve_hypocenters
+    if args.ray_solver_algorithm is not None:
+        settings_kwargs["ray_solver_algorithm"] = args.ray_solver_algorithm
+    if args.inversion_algorithm is not None:
+        settings_kwargs["inversion_algorithm"] = args.inversion_algorithm
+    if args.max_iterations is not None:
+        settings_kwargs["max_iterations"] = args.max_iterations
+    return Settings(**settings_kwargs)
 
 
 def build_tomography_service(args: Namespace) -> TomographyService:

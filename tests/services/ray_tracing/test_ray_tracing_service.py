@@ -3,8 +3,14 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from seismic_tomography.advanced_settings import RayTracingAdvancedSettings
 from seismic_tomography.domain.earth_model.earth_model import EarthModel
-from seismic_tomography.domain.ray_tracing.ray_path import RayPath
+from seismic_tomography.domain.ray_path import RayPath
+from seismic_tomography.domain.ray_tracing.ray_tracing_factory import (
+    PseudoBendingAndSnellRayTracingFactory,
+    RayTracingFactory,
+)
+from seismic_tomography.settings import Settings
 from seismic_tomography.services.ray_tracing_service import RayTracingService
 
 
@@ -12,8 +18,28 @@ def build_settings(
     ray_solver_algorithm: str = "pseudo_bending",
     max_iterations: int = 3,
     phase: str | None = None,
+    update_scale_start: float = 1.2,
+    update_scale_end: float = 1.0,
+    convergence_tolerance: float = 1.0e-1,
+    initial_turning_depth_ratio: float = 0.6,
+    max_point_count: int = 198,
+    pseudo_bending_epsilon: float = 1.0e-12,
+    pseudo_bending_fixed_point_steps: int = 2,
 ) -> SimpleNamespace:
-    return SimpleNamespace(ray_solver_algorithm=ray_solver_algorithm, max_iterations=max_iterations, phase=phase)
+    return SimpleNamespace(
+        ray_solver_algorithm=ray_solver_algorithm,
+        max_iterations=max_iterations,
+        phase=phase,
+        update_scale_start=update_scale_start,
+        update_scale_end=update_scale_end,
+        convergence_tolerance=convergence_tolerance,
+        initial_turning_depth_ratio=initial_turning_depth_ratio,
+        max_point_count=max_point_count,
+        ray_tracing_advanced_settings=RayTracingAdvancedSettings(
+            pseudo_bending_epsilon=pseudo_bending_epsilon,
+            pseudo_bending_fixed_point_steps=pseudo_bending_fixed_point_steps,
+        ),
+    )
 
 
 def build_earth_model() -> EarthModel:
@@ -61,6 +87,7 @@ def test_trace_ray_returns_ray_path_for_supported_algorithm() -> None:
         source=np.array([10.0, 20.0, 300.0]),
         receiver=np.array([11.0, 21.0, 0.0]),
         phase="P",
+        observed_travel_time=12.5,
     )
 
     assert isinstance(ray_path, RayPath)
@@ -85,6 +112,7 @@ def test_trace_ray_rejects_unsupported_algorithm() -> None:
             source=np.array([10.0, 20.0, 300.0]),
             receiver=np.array([11.0, 21.0, 0.0]),
             phase="P",
+            observed_travel_time=12.5,
         )
 
 
@@ -98,4 +126,67 @@ def test_create_rays_requires_explicit_phase_when_settings_do_not_define_it() ->
     )
 
     with pytest.raises(ValueError, match="phase must be specified"):
-        service.create_rays()
+        service.create_rays(observed_travel_time=12.5)
+
+
+def test_trace_ray_forwards_observed_travel_time_to_solver() -> None:
+    class SpyRaySolver(RayTracingFactory):
+        def __init__(self, earth_model: EarthModel):
+            super().__init__(earth_model=earth_model, max_iterations=1)
+            self.last_observed_travel_time: float | None = None
+
+        def create_ray(self, start_point, end_point, phase: str, observed_travel_time: float) -> RayPath:
+            self.last_observed_travel_time = observed_travel_time
+            return RayPath.from_endpoints(source=start_point, receiver=end_point, phase=phase)
+
+    spy_solver = SpyRaySolver(build_earth_model())
+    service = RayTracingService(
+        earth_model=build_earth_model(),
+        ray_solver=spy_solver,
+        sources=[],
+        receivers=[],
+        settings=build_settings(),
+    )
+
+    service.trace_ray(
+        source=np.array([10.0, 20.0, 300.0]),
+        receiver=np.array([11.0, 21.0, 0.0]),
+        phase="P",
+        observed_travel_time=12.5,
+    )
+
+    assert spy_solver.last_observed_travel_time == pytest.approx(12.5)
+
+
+def test_build_ray_tracer_uses_ray_tracing_constants_from_settings() -> None:
+    settings = Settings(
+        max_iterations=7,
+        update_scale_start=0.8,
+        update_scale_end=0.6,
+        convergence_tolerance=1.0e-4,
+        initial_turning_depth_ratio=0.4,
+        max_point_count=32,
+        ray_tracing_advanced_settings=RayTracingAdvancedSettings(
+            pseudo_bending_epsilon=1.0e-10,
+            pseudo_bending_fixed_point_steps=5,
+        ),
+    )
+    service = RayTracingService(
+        earth_model=build_earth_model(),
+        ray_solver=None,
+        sources=[],
+        receivers=[],
+        settings=settings,
+    )
+
+    tracer = service._build_ray_tracer()
+
+    assert isinstance(tracer, PseudoBendingAndSnellRayTracingFactory)
+    assert tracer.max_iterations == 7
+    assert tracer.update_scale_start == pytest.approx(0.8)
+    assert tracer.update_scale_end == pytest.approx(0.6)
+    assert tracer.convergence_tolerance == pytest.approx(1.0e-4)
+    assert tracer.initial_turning_depth_ratio == pytest.approx(0.4)
+    assert tracer.max_point_count == 32
+    assert tracer.pseudo_bending_epsilon == pytest.approx(1.0e-10)
+    assert tracer.pseudo_bending_fixed_point_steps == 5

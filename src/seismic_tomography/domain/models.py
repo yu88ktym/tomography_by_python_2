@@ -6,8 +6,8 @@ from typing import TypeAlias
 import numpy as np
 from numpy.typing import NDArray
 
-from seismic_tomography.domain.ray_tracing.ray_path import RayPath
 
+from seismic_tomography.domain.ray_path import RayPath
 
 Point3: TypeAlias = NDArray[np.float64]
 

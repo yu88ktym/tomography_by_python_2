@@ -93,39 +93,32 @@ class TomographyService:
         # 波線追跡の実行と、追跡結果を用いたインバージョンの実行を行います。
         traced_rays: list[TracedRay] = []
         if self.settings.enable_ray_tracing:
-            # 震源-観測点のペアを作成して波線追跡を実行します。
+            # 波線追跡処理を実施する場合、震源-観測点のペアを検測値データの分だけ作成し実行します。
+            # （観測走時-理論走時の計算が不可能なペアはループ含まれず、スキップされます。）
             ray_tracing_service = self.build_ray_tracing_service(inputs)
-            if inputs.pickings:
-                source_by_id = {source.identifier: source.location for source in inputs.sources}
-                receiver_by_id = {receiver.identifier: receiver.location for receiver in inputs.receivers}
-                for picking in inputs.pickings:
-                    if picking.source_id not in source_by_id:
-                        raise KeyError(f"Unknown source_id in picking: {picking.source_id}")
-                    if picking.receiver_id not in receiver_by_id:
-                        raise KeyError(f"Unknown receiver_id in picking: {picking.receiver_id}")
-                    ray_path = ray_tracing_service.trace_ray(
-                        source=source_by_id[picking.source_id],
-                        receiver=receiver_by_id[picking.receiver_id],
-                        phase=picking.phase,
+            
+            source_by_id = {source.identifier: source.location for source in inputs.sources} # 震源id -> 座標
+            receiver_by_id = {receiver.identifier: receiver.location for receiver in inputs.receivers} # 観測点id -> 座標
+            for picking in inputs.pickings:
+                # (Check!) 検測値データに含まれる震源idと観測点idが、ロードした震源・観測点のどちらにも存在することを確認します。
+                # 含まれない場合データの整合性が取れないとして、ログを出しますが、処理は継続します。
+                if picking.source_id not in source_by_id:
+                    print(f"Unknown source_id in picking: {picking.source_id}")
+                if picking.receiver_id not in receiver_by_id:
+                    print(f"Unknown receiver_id in picking: {picking.receiver_id}")
+                ray_path = ray_tracing_service.trace_ray(
+                    source=source_by_id[picking.source_id],
+                    receiver=receiver_by_id[picking.receiver_id],
+                    phase=picking.phase,
+                    observed_travel_time=picking.travel_time,
+                )
+                traced_rays.append(
+                    TracedRay(
+                        source_id=picking.source_id,
+                        receiver_id=picking.receiver_id,
+                        ray_path=ray_path,
                     )
-                    traced_rays.append(
-                        TracedRay(
-                            source_id=picking.source_id,
-                            receiver_id=picking.receiver_id,
-                            ray_path=ray_path,
-                        )
-                    )
-            else:
-                ray_paths = ray_tracing_service.create_rays(phase=self.settings.phase)
-                source_receiver_pairs = [ # 追跡結果と観測データを突き合わせるためのキーを作成します
-                    (source.identifier, receiver.identifier)
-                    for source in inputs.sources
-                    for receiver in inputs.receivers
-                ]
-                traced_rays = [ # 追跡結果をドメインオブジェクトの TracedRay に変換します
-                    TracedRay(source_id=source_id, receiver_id=receiver_id, ray_path=ray_path)
-                    for (source_id, receiver_id), ray_path in zip(source_receiver_pairs, ray_paths, strict=False)
-                ]
+                )
 
         inversion_result = None
         if self.settings.solve_velocity or self.settings.solve_hypocenters:
@@ -134,6 +127,8 @@ class TomographyService:
                 traced_rays=traced_rays,
                 pickings=inputs.pickings,
                 sources=inputs.sources,
+                solve_velocity=self.settings.solve_velocity,
+                solve_hypocenters=self.settings.solve_hypocenters,
             )
 
         result = TomographyResult(
