@@ -73,7 +73,8 @@ class LayeredVelocityModel(VelocityModel):
         gradients = self._phase_gradients(phase)
         grad_depth = np.asarray(np.interp(depths, self.depths, gradients), dtype=np.float64)
         zeros = np.zeros_like(grad_depth)
-        return np.column_stack((zeros, zeros, grad_depth))
+        # 返り値は (N, 3) の形状で、勾配ベクトルの x, y 成分は 0 として返します。
+        return np.column_stack((zeros, zeros, grad_depth)) 
 
     def _phase_values(self, phase: str) -> NDArray[np.float64]:
         return self.p_velocities if normalize_phase(phase) == "P" else self.s_velocities
