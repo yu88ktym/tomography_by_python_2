@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from seismic_tomography.domain.earth_model.earth_model import EarthModel
+from seismic_tomography.domain.earth_model.earth_model import EarthModel, FixedDepthDiscontinuity
 from seismic_tomography.domain.ray_path import RayPath
 from seismic_tomography.domain.ray_tracing.ray_tracing_factory import PseudoBendingAndSnellRayTracingFactory
 
@@ -207,6 +207,57 @@ def test_add_middle_points_inserts_midpoints_and_updates_discontinuity_indices()
     np.testing.assert_allclose(ray_path.ray_path[2], np.array([10.0, 20.0, 280.0]))
     np.testing.assert_allclose(ray_path.ray_path[3], np.array([12.0, 21.0, 280.0]))
     np.testing.assert_array_equal(ray_path.discontinuity_cross_index, np.array([3], dtype=np.int64))
+
+
+def test_add_discontinuity_cross_points_inserts_fixed_points_in_path_order() -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 100.0, 200.0],
+        p_velocities=[6.0, 7.0, 8.0],
+        s_velocities=[3.5, 4.0, 4.5],
+        discontinuities=[
+            FixedDepthDiscontinuity(name="moho", depth=20.0),
+            FixedDepthDiscontinuity(name="lab", depth=50.0),
+        ],
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(earth_model=earth_model, max_iterations=3)
+    ray_path = RayPath(
+        phase="P",
+        receiver=np.array([0.0, 0.0, 0.0]),
+        source=np.array([10.0, 0.0, 10.0]),
+        ray_path=np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 60.0],
+                [10.0, 0.0, 60.0],
+                [10.0, 0.0, 10.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+
+    factory._add_discontinuities_cross_point(ray_path)
+
+    np.testing.assert_allclose(
+        ray_path.ray_path,
+        np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 20.0],
+                [0.0, 0.0, 50.0],
+                [0.0, 0.0, 60.0],
+                [10.0, 0.0, 60.0],
+                [10.0, 0.0, 50.0],
+                [10.0, 0.0, 20.0],
+                [10.0, 0.0, 10.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+    np.testing.assert_array_equal(ray_path.discontinuity_cross_index, np.array([1, 2, 5, 6], dtype=np.int64))
+    np.testing.assert_array_equal(
+        factory._movable_point_mask(ray_path),
+        np.array([False, False, True, True, False, False]),
+    )
 
 
 def test_should_add_middle_points_on_even_iterations_after_first() -> None:

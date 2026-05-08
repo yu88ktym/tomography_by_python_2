@@ -311,7 +311,115 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         モデルに登録された地震波不連続面との交点を追加するためのメソッドです。
         具体的な実装はここに記述します。
         """
-        pass
+        if ray_path.N < 2 or not self.earth_model.discontinuities:
+            ray_path.update_discontinuity_cross_index(None)
+            return
+
+        path = ray_path.ray_path
+        rebuilt_points: list[NDArray[np.float64]] = [path[0].copy()]
+        discontinuity_indices: list[int] = []
+
+        for segment_index in range(path.shape[0] - 1):
+            start_point = path[segment_index]
+            end_point = path[segment_index + 1]
+            crossings = self._segment_discontinuity_crossings(start_point, end_point)
+
+            for parameter, crossing_point in crossings:
+                # 交点が既存の頂点と一致する場合は重複追加せず、その頂点番号だけを固定点として記録します。
+                if parameter <= self.pseudo_bending_epsilon:
+                    self._append_discontinuity_index(discontinuity_indices, len(rebuilt_points) - 1)
+                    continue
+
+                if parameter >= 1.0 - self.pseudo_bending_epsilon:
+                    continue
+
+                if np.allclose(crossing_point, rebuilt_points[-1], atol=self.pseudo_bending_epsilon, rtol=0.0):
+                    self._append_discontinuity_index(discontinuity_indices, len(rebuilt_points) - 1)
+                    continue
+
+                rebuilt_points.append(crossing_point)
+                self._append_discontinuity_index(discontinuity_indices, len(rebuilt_points) - 1)
+
+            rebuilt_points.append(end_point.copy())
+
+            if any(parameter >= 1.0 - self.pseudo_bending_epsilon for parameter, _ in crossings):
+                self._append_discontinuity_index(discontinuity_indices, len(rebuilt_points) - 1)
+
+        ray_path.update_path(np.vstack(rebuilt_points))
+        ray_path.update_discontinuity_cross_index(
+            None if not discontinuity_indices else np.asarray(discontinuity_indices, dtype=np.int64)
+        )
+
+    def _segment_discontinuity_crossings(
+        self,
+        start_point: NDArray[np.float64],
+        end_point: NDArray[np.float64],
+    ) -> list[tuple[float, NDArray[np.float64]]]:
+        """1 セグメント上の全不連続面交点を、経路順に返します。"""
+        crossings: list[tuple[float, NDArray[np.float64]]] = []
+
+        for surface in self.earth_model.discontinuities:
+            parameter = self._intersection_parameter_with_surface(start_point, end_point, surface)
+            if parameter is None:
+                continue
+
+            crossing_point = start_point + (end_point - start_point) * parameter
+            crossing_point = np.asarray(crossing_point, dtype=np.float64)
+            crossing_point[2] = surface.depth_at(crossing_point[:2])
+            crossings.append((parameter, crossing_point))
+
+        crossings.sort(key=lambda item: item[0])
+        return crossings
+
+    def _intersection_parameter_with_surface(
+        self,
+        start_point: NDArray[np.float64],
+        end_point: NDArray[np.float64],
+        surface,
+    ) -> float | None:
+        """セグメントと 1 つの不連続面の交差位置を、区間 [0, 1] の比率で返します。"""
+        tolerance = self.pseudo_bending_epsilon
+        segment_vector = end_point - start_point
+
+        start_signed_distance = start_point[2] - surface.depth_at(start_point[:2])
+        end_signed_distance = end_point[2] - surface.depth_at(end_point[:2])
+
+        if abs(start_signed_distance) <= tolerance and abs(end_signed_distance) <= tolerance:
+            return None
+        if abs(start_signed_distance) <= tolerance:
+            return 0.0
+        if abs(end_signed_distance) <= tolerance:
+            return 1.0
+        if start_signed_distance * end_signed_distance > 0.0:
+            return None
+
+        lower_parameter = 0.0
+        upper_parameter = 1.0
+        lower_signed_distance = start_signed_distance
+        upper_signed_distance = end_signed_distance
+
+        for _ in range(48):
+            middle_parameter = 0.5 * (lower_parameter + upper_parameter)
+            middle_point = start_point + segment_vector * middle_parameter
+            middle_signed_distance = middle_point[2] - surface.depth_at(middle_point[:2])
+
+            if abs(middle_signed_distance) <= tolerance:
+                return middle_parameter
+
+            if lower_signed_distance * middle_signed_distance <= 0.0:
+                upper_parameter = middle_parameter
+                upper_signed_distance = middle_signed_distance
+            else:
+                lower_parameter = middle_parameter
+                lower_signed_distance = middle_signed_distance
+
+        if abs(upper_signed_distance) < abs(lower_signed_distance):
+            return upper_parameter
+        return lower_parameter
+
+    def _append_discontinuity_index(self, discontinuity_indices: list[int], index: int) -> None:
+        if not discontinuity_indices or discontinuity_indices[-1] != index:
+            discontinuity_indices.append(index)
 
     def _add_middle_points(self, ray_path: RayPath) -> bool:
         """各セグメントの中点を追加し、以後に更新可能な点を増やします。"""

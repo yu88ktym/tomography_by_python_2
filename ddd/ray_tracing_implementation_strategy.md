@@ -34,7 +34,8 @@
 ## 3. Current Package Diagram
 
 ```mermaid
-flowchart TD
+%%{init: {'themeVariables': { 'fontSize': '12px'}}}%%
+flowchart LR
     subgraph Input["input<br/>canonical CSV と real data"]
         Canonical["earth_model.csv<br/>sources.csv<br/>receivers.csv<br/>pickings.csv"]
         Discontinuities["discontinuities.csv<br/>固定深さ境界"]
@@ -128,12 +129,13 @@ flowchart TD
 | src/seismic_tomography/domain | EarthModel、RayPath、solver 本体 | step1 で discontinuity-aware tracing、step2-3 で initial ray family 制御 |
 | src/seismic_tomography/presenter | 実行結果 CSV 出力 | step2-4 で candidate summary や sampling summary を追加 |
 | src/seismic_tomography/experiments | 実装中の数値挙動の可視化 | step ごとの確認 UI と回帰観察の中心 |
+| experiments | top-level の verification case set | step1-a は実装済み。以後の step もここへ追加する |
 | input/real_data | 実地震サンプル入力 | step4 で canonical DTO へ変換して tracing 対象にする |
 
 ### 3.2 step 別検証セットの target 配置
 
-current code では experiment module が src/seismic_tomography/experiments 配下にありますが、
-以降の step 設計では、検証セットを次の top-level layout に寄せて扱います。
+current code では既存の experiment module が src/seismic_tomography/experiments 配下に残っています。
+同時に、step1-a からは top-level experiments/ に verification case set を作り始めており、以降の step も同じ配置へ寄せて扱います。
 
 ```text
 experiments/
@@ -388,6 +390,9 @@ sequenceDiagram
 | src/seismic_tomography/presenter/csv_tomography_result_presenter.py | TomographyResult を CSV 群へ保存する | run summary、ray path、pickings、inversion |
 | src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py | current の step1 検証 entrypoint | roadmap では experiments/test_step1 配下へ分離する |
 | src/seismic_tomography/experiments/bending_drawer.py | current の shared viewer | roadmap では experiments/shared/viewer へ移す |
+| experiments/shared/ray_tracing_case.py | case JSON から EarthModel、endpoint、solver 設定を組み立てる | step1-a で実装済み |
+| experiments/test_step1/a_fixed_boundary/run_case_visualizer.py | step1-a の固定交点ケースを読み込み、可視化する | step1-a で実装済み |
+| experiments/test_step1/a_fixed_boundary/run_case_suite.py | step1-a の case 群を一括実行して要約する | step1-a で実装済み |
 
 ## 7. 波線追跡機能の current 実装
 
@@ -399,12 +404,13 @@ current 実装の solver は、次の 3 段階で RayPath を作ります。
 2. `_add_discontinuities_cross_point()` で不連続面交点を挿入する
 3. `iterate_ray_path()` で反復更新する
 
-ただし、current code では次の 2 点が未実装です。
+ただし、current code では次の 1 点が未実装です。
 
 - `_snell_law(ray_path)` は `pass`
-- `_add_discontinuities_cross_point(ray_path)` は `pass`
 
-したがって、現時点で実際に動いている数値更新の中心は `_pseudo_bending()` と中点追加ロジックです。
+`_add_discontinuities_cross_point()` は step1-a として実装済みで、segment と不連続面の交差を path 順に挿入し、`discontinuity_cross_index` を固定点として更新します。
+
+したがって、現時点で実際に動いている数値更新の中心は `_pseudo_bending()`、中点追加ロジック、固定境界交点挿入です。
 
 ### 7.2 current pseudo-bending アルゴリズム
 
@@ -431,7 +437,7 @@ sequenceDiagram
 
     RTS->>RF: create_ray(start, end, phase,<br/>observed_travel_time)
     RF->>RF: build_headwave_initial_ray_path()
-    RF->>RF: try discontinuity-cross insertion<br/>current: pass
+    RF->>RF: insert discontinuity-cross points
 
     loop iteration = 1..max_iterations
         RF->>RF: try boundary Snell update<br/>current: pass
@@ -481,7 +487,7 @@ current code と target validation set を合わせて整理すると次のと�
 | セット | 実装対象 | current 状態 | 検証セット | case JSON で切り替える主項目 | 合格条件 |
 | --- | --- | --- | --- | --- | --- |
 | step1-base | `_pseudo_bending()`、`_add_middle_points()`、収束判定 | 実装済み | current: src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py<br/>target: experiments/test_step1/base_pseudo_bending/ | source、receiver、velocity_model.layers、solver | interior point の更新と RMS 履歴が観察できる |
-| step1-a | EarthModel 上の不連続面表現、`_add_discontinuities_cross_point()` | 不連続面表現は利用可、交点挿入は未実装 | experiments/test_step1/a_fixed_boundary/ | source、receiver、velocity_model.layers、discontinuities | 交点が挿入され、不動点のまま pseudo-bending が収束する |
+| step1-a | EarthModel 上の不連続面表現、`_add_discontinuities_cross_point()` | 初版実装済み。固定深さ境界ケースで交点挿入を確認済み | experiments/test_step1/a_fixed_boundary/ | source、receiver、velocity_model.layers、discontinuities | 交点が挿入され、不動点のまま pseudo-bending が収束する |
 | step1-b | `_snell_law()` による境界点更新 | 未実装 | experiments/test_step1/b_snell/ | source、receiver、velocity_model.layers、discontinuities、phase | 境界点が surface 上を移動し、residual が安定して改善する |
 
 ## 8. step1 の理想実装方針
@@ -550,7 +556,7 @@ step1 は top-level experiments/test_step1 を使って確認します。
 | 中目標 | 検証セット | case JSON で切り替える主項目 | 確認点 |
 | --- | --- | --- | --- |
 | step1-base | experiments/test_step1/base_pseudo_bending/ | source、receiver、velocity_model.layers、solver | pseudo-bending 単体の更新挙動と RMS 履歴 |
-| step1-a | experiments/test_step1/a_fixed_boundary/ | source、receiver、velocity_model.layers、discontinuities | boundary vertex が正しく挿入され、不動点として保持されるか |
+| step1-a | experiments/test_step1/a_fixed_boundary/ | source、receiver、velocity_model.layers、discontinuities | 実装済み。boundary vertex が正しく挿入され、不動点として保持されるか |
 | step1-b | experiments/test_step1/b_snell/ | source、receiver、velocity_model.layers、discontinuities、phase | Snell 前後で境界点と interior point がどう動くか |
 
 ## 9. step2 から step4 の理想ロードマップ
@@ -743,12 +749,11 @@ sequenceDiagram
 
 ## 11. 実装順の推奨
 
-current code を前提にすると、実装順は次が最も自然です。
+current code を前提にすると、次の実装順が自然です。
 
-1. step1-base を前提に、まず `experiments/test_step1/a_fixed_boundary/` に対応する `_add_discontinuities_cross_point()` を完成させる
-2. その後 `experiments/test_step1/b_snell/` に対応する `_snell_law()` を完成させる
-3. その後に step2 の initial ray family 生成を domain 拡張として追加する
-4. step3 で Excel 取り込みを infra / port 拡張として追加する
-5. 最後に step4 で real_data adapter と sampling workflow を追加する
+1. step1-a は実装済みなので、次は `experiments/test_step1/b_snell/` に対応する `_snell_law()` を完成させる
+2. その後に step2 の initial ray family 生成を domain 拡張として追加する
+3. step3 で Excel 取り込みを infra / port 拡張として追加する
+4. 最後に step4 で real_data adapter と sampling workflow を追加する
 
 この順序にしておくと、solver 本体の正しさを先に固定してから、候補生成や実データ入出力を積み上げられます。
