@@ -97,8 +97,8 @@ def resolve_viewer_labels(in_japanese: bool) -> ViewerLabels:
                     added_middle_points="中点追加",
                     update_scale="更新倍率 [-]",
                     update_scale_range="倍率範囲 [-]",
-                    move_hint="← / → クリックで移動",
-                    shift_hint="Shift+クリック: +/-10",
+                    move_hint="← / → キーまたはボタンで移動",
+                    shift_hint="Shift+キー/クリック: +/-10",
                     info_font_family=candidate,
                     rms_delta_graph_title="走時RMS更新量 / 打ち切り誤差の推移",
                     residual_graph_title="走時RMS残差の推移",
@@ -132,8 +132,8 @@ def resolve_viewer_labels(in_japanese: bool) -> ViewerLabels:
         added_middle_points="added midpoints",
         update_scale="update scale [-]",
         update_scale_range="scale range [-]",
-        move_hint="click ← / → to move",
-        shift_hint="Shift+click: +/-10",
+        move_hint="Left / Right keys or buttons: move",
+        shift_hint="Shift+key/click: +/-10",
         info_font_family="monospace",
         rms_delta_graph_title="Travel-time RMS delta / tolerance history",
         residual_graph_title="Travel-time RMS residual history",
@@ -333,17 +333,26 @@ class PseudoBendingIterationViewer:
         self.velocity_axis.legend(loc="best", fontsize=9)
 
     def on_key_press(self, event) -> None:
-        if event.key == "up":
-            self._switch_result(-1)
-            return
-        if event.key == "down":
-            self._switch_result(1)
-            return
-        if event.key and "shift" in event.key:
+        key = str(event.key).lower() if event.key is not None else ""
+
+        if "shift" in key:
             self.shift_pressed = True
 
+        if key == "up":
+            self._switch_result(-1)
+            return
+        if key == "down":
+            self._switch_result(1)
+            return
+        if key.endswith("left"):
+            self._move(-self._step_size(event))
+            return
+        if key.endswith("right"):
+            self._move(self._step_size(event))
+
     def on_key_release(self, event) -> None:
-        if event.key and "shift" in event.key:
+        key = str(event.key).lower() if event.key is not None else ""
+        if "shift" in key:
             self.shift_pressed = False
 
     def on_previous(self, event) -> None:
