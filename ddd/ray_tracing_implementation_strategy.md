@@ -488,7 +488,7 @@ current code と target validation set を合わせて整理すると次のと�
 | --- | --- | --- | --- | --- | --- |
 | step1-base | `_pseudo_bending()`、`_add_middle_points()`、収束判定 | 実装済み | current: src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py<br/>target: experiments/test_step1/base_pseudo_bending/ | source、receiver、velocity_model.layers、solver | interior point の更新と RMS 履歴が観察できる |
 | step1-a | EarthModel 上の不連続面表現、`_add_discontinuities_cross_point()` | 初版実装済み。固定深さ境界ケースで交点挿入を確認済み | experiments/test_step1/a_fixed_boundary/ | source、receiver、velocity_model.layers、discontinuities | 交点が挿入され、不動点のまま pseudo-bending が収束する |
-| step1-b | `_snell_law()` による境界点更新 | 未実装 | experiments/test_step1/b_snell/ | source、receiver、velocity_model.layers、discontinuities、phase | 境界点が surface 上を移動し、residual が安定して改善する |
+| step1-b | `_snell_law()` による境界点更新 | 初版実装済み。1 境界の直達波ケースで、boundary vertex の surface 上移動と residual 改善を確認済み | experiments/test_step1/b_snell/ | source、receiver、velocity_model.layers、discontinuities、phase | 境界点が surface 上を移動し、fixed boundary case より residual が改善する |
 
 ## 8. step1 の理想実装方針
 
@@ -557,7 +557,7 @@ step1 は top-level experiments/test_step1 を使って確認します。
 | --- | --- | --- | --- |
 | step1-base | experiments/test_step1/base_pseudo_bending/ | source、receiver、velocity_model.layers、solver | pseudo-bending 単体の更新挙動と RMS 履歴 |
 | step1-a | experiments/test_step1/a_fixed_boundary/ | source、receiver、velocity_model.layers、discontinuities | 実装済み。boundary vertex が正しく挿入され、不動点として保持されるか |
-| step1-b | experiments/test_step1/b_snell/ | source、receiver、velocity_model.layers、discontinuities、phase | Snell 前後で境界点と interior point がどう動くか |
+| step1-b | experiments/test_step1/b_snell/ | source、receiver、velocity_model.layers、discontinuities、phase | 実装済み。Snell 前後で境界点がどう動き、fixed boundary case より residual が改善するか |
 
 ## 9. step2 から step4 の理想ロードマップ
 
@@ -584,7 +584,7 @@ step1 は top-level experiments/test_step1 を使って確認します。
 
 | セット | 実装対象 | 検証セット | case JSON で切り替える主項目 | 合格条件 |
 | --- | --- | --- | --- | --- |
-| step2-a | InitialRayGenerationRule、InitialRayTemplateFactory | experiments/test_step2/template_preview/ | source、receiver、velocity_model.layers、discontinuities、template_rules | 候補群の geometry が意図どおりに生成される |
+| step2-a | InitialRayGenerationRule、InitialRayTemplateFactory | experiments/test_step2/template_preview/ | source、receiver、velocity_model.layers、discontinuities、template_rules | 初版実装済み。候補群の geometry が case JSON から意図どおりに生成される |
 | step2-b | InitialRayFamilyBuilder、InitialRayCandidateSelectionService | experiments/test_step2/trace_candidates/ | source、receiver、velocity_model.layers、discontinuities、template_rules、solver | 全候補の収束結果と選択理由を比較できる |
 
 #### step2 の sequence
@@ -592,7 +592,7 @@ step1 は top-level experiments/test_step1 を使って確認します。
 ```mermaid
 sequenceDiagram
     actor Dev as Developer<br/>step2 verification
-    participant TF as InitialRayTemplateFactory<br/>planned
+    participant TF as InitialRayTemplateFactory<br/>current step2-a
     participant Builder as InitialRayFamilyBuilder<br/>planned
     participant Solver as PseudoBendingAndSnellRayTracingFactory<br/>solver
     participant Viz as experiments/test_step2/trace_candidates<br/>planned
@@ -751,9 +751,8 @@ sequenceDiagram
 
 current code を前提にすると、次の実装順が自然です。
 
-1. step1-a は実装済みなので、次は `experiments/test_step1/b_snell/` に対応する `_snell_law()` を完成させる
-2. その後に step2 の initial ray family 生成を domain 拡張として追加する
-3. step3 で Excel 取り込みを infra / port 拡張として追加する
-4. 最後に step4 で real_data adapter と sampling workflow を追加する
+1. step2-a の initial ray family preview は初版実装済みなので、次は step2-b の candidate selection を追加し、候補ごとの収束比較を固定する
+2. その後に step3 で Excel 取り込みを infra / port 拡張として追加する
+3. 最後に step4 で real_data adapter と sampling workflow を追加する
 
 この順序にしておくと、solver 本体の正しさを先に固定してから、候補生成や実データ入出力を積み上げられます。

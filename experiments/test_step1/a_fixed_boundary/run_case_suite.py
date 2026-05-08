@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+if __package__ is None or __package__ == "":
+    import sys
+    from pathlib import Path as _BootstrapPath
+
+    sys.path.insert(0, str(_BootstrapPath(__file__).resolve().parents[3]))
+
 from dataclasses import dataclass
 from pathlib import Path
 

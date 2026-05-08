@@ -260,6 +260,58 @@ def test_add_discontinuity_cross_points_inserts_fixed_points_in_path_order() -> 
     )
 
 
+def test_snell_law_moves_boundary_point_along_surface_toward_local_travel_time_minimum() -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 35.0 - 1.0e-3, 35.0 + 1.0e-3, 120.0],
+        p_velocities=[5.8, 5.8, 8.1, 8.1],
+        s_velocities=[3.4, 3.4, 4.6, 4.6],
+        discontinuities=[FixedDepthDiscontinuity(name="moho", depth=35.0)],
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(
+        earth_model=earth_model,
+        max_iterations=1,
+        update_scale_start=1.0,
+        update_scale_end=1.0,
+    )
+    ray_path = RayPath(
+        phase="P",
+        receiver=np.array([0.0, 0.0, 0.0]),
+        source=np.array([10.0, 0.0, 80.0]),
+        discontinuity_cross_index=np.array([1], dtype=np.int64),
+        ray_path=np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [8.0, 0.0, 35.0],
+                [10.0, 0.0, 80.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+
+    def local_segment_time(horizontal_coordinate: float) -> float:
+        candidate = np.array([horizontal_coordinate, 0.0, 35.0], dtype=np.float64)
+        velocity_above, velocity_below = earth_model.velocity_across_discontinuity("moho", candidate, phase="P")
+        return float(
+            np.linalg.norm(candidate - ray_path.receiver) / velocity_above
+            + np.linalg.norm(ray_path.source - candidate) / velocity_below
+        )
+
+    sample_coordinates = np.linspace(ray_path.receiver[0], ray_path.source[0], 4001, dtype=np.float64)
+    expected_coordinate = float(sample_coordinates[np.argmin([local_segment_time(value) for value in sample_coordinates])])
+    original_coordinate = float(ray_path.ray_path[1, 0])
+    original_time = local_segment_time(original_coordinate)
+
+    factory._snell_law(ray_path)
+
+    updated_point = ray_path.ray_path[1]
+    updated_time = local_segment_time(float(updated_point[0]))
+
+    assert updated_point[2] == pytest.approx(35.0)
+    assert updated_point[0] != pytest.approx(original_coordinate)
+    assert updated_point[0] == pytest.approx(expected_coordinate, abs=2.0e-2)
+    assert updated_time < original_time
+
+
 def test_should_add_middle_points_on_even_iterations_after_first() -> None:
     earth_model = EarthModel.from_depth_profile(
         depths=[0.0, 100.0, 200.0],

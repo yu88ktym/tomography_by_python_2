@@ -28,7 +28,7 @@ def test_load_ray_tracing_case_builds_discontinuous_model_from_layers() -> None:
     below_velocity = earth_model.velocity_below_discontinuity("moho", [0.0, 0.0], phase="P")
 
     assert case.case_id == "step1_a_two_layer_single_boundary"
-    assert case.discontinuities[0].depth == 35.0
+    assert tuple(discontinuity.depth for discontinuity in case.discontinuities) == (15.0, 35.0)
     assert above_velocity < below_velocity
 
 
@@ -39,8 +39,9 @@ def test_run_case_inserts_and_keeps_fixed_boundary_points() -> None:
     fixed_points = result.fixed_boundary_ray_path.ray_path[result.fixed_boundary_ray_path.discontinuity_cross_index]
     final_points = result.final_ray_path.ray_path[result.final_ray_path.discontinuity_cross_index]
 
-    np.testing.assert_allclose(fixed_points[:, 2], np.array([35.0, 35.0]))
+    np.testing.assert_allclose(fixed_points[:, 2], np.array([15.0, 35.0]))
     np.testing.assert_allclose(final_points, fixed_points)
+    assert np.max(result.final_ray_path.ray_path[:, 2]) < 100.0
     assert len(result.diagnostics) >= 1
 
 
@@ -49,7 +50,7 @@ def test_create_case_figure_renders_without_gui() -> None:
 
     figure = create_case_figure(result)
 
-    assert len(figure.axes) == 2
+    assert len(figure.axes) == 6
     plt.close(figure)
 
 

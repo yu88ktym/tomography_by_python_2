@@ -4,6 +4,7 @@ from time import perf_counter
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.optimize import minimize_scalar
 
 from seismic_tomography.advanced_settings import RayTracingAdvancedSettings
 from seismic_tomography.domain.earth_model.earth_model import EarthModel
@@ -268,7 +269,121 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         """
         Snellの法則を適用して、波線全体のうち地震波不連続面上に位置している波線の屈折を計算します
         """
-        pass
+        if ray_path.discontinuity_cross_index is None or ray_path.M == 0:
+            return
+
+        updated_path = ray_path.ray_path.copy()
+        for boundary_index in np.asarray(ray_path.discontinuity_cross_index, dtype=np.int64):
+            updated_point = self._update_boundary_point_by_snell(
+                path=updated_path,
+                boundary_index=int(boundary_index),
+                phase=ray_path.phase,
+            )
+            if updated_point is None:
+                continue
+            updated_path[boundary_index] = updated_point
+
+        if np.all(np.isfinite(updated_path)):
+            ray_path.update_path(updated_path)
+
+    def _update_boundary_point_by_snell(
+        self,
+        path: Path3,
+        boundary_index: int,
+        phase: str,
+    ) -> NDArray[np.float64] | None:
+        if boundary_index <= 0 or boundary_index >= path.shape[0] - 1:
+            return None
+
+        previous_point = path[boundary_index - 1]
+        current_point = path[boundary_index]
+        next_point = path[boundary_index + 1]
+        surface = self._closest_discontinuity_surface(current_point)
+        if surface is None:
+            return None
+
+        previous_side = self._point_side_against_surface(previous_point, surface)
+        next_side = self._point_side_against_surface(next_point, surface)
+        if previous_side == 0 or next_side == 0 or previous_side == next_side:
+            return None
+
+        horizontal_start = previous_point[:2]
+        horizontal_end = next_point[:2]
+        horizontal_direction = horizontal_end - horizontal_start
+        horizontal_length_sq = float(np.dot(horizontal_direction, horizontal_direction))
+        if horizontal_length_sq <= self.pseudo_bending_epsilon:
+            return None
+
+        current_parameter = float(
+            np.clip(
+                np.dot(current_point[:2] - horizontal_start, horizontal_direction) / horizontal_length_sq,
+                0.0,
+                1.0,
+            )
+        )
+
+        def objective(parameter: float) -> float:
+            candidate_point = self._boundary_point_on_surface(surface, horizontal_start + horizontal_direction * parameter)
+            above_velocity, below_velocity = self.earth_model.velocity_across_discontinuity(
+                surface.name,
+                candidate_point,
+                phase=phase,
+                epsilon=max(self.pseudo_bending_epsilon, 1.0e-3),
+            )
+            previous_velocity = above_velocity if previous_side < 0 else below_velocity
+            next_velocity = above_velocity if next_side < 0 else below_velocity
+            if previous_velocity <= 0.0 or next_velocity <= 0.0:
+                return np.inf
+            return float(
+                np.linalg.norm(candidate_point - previous_point) / previous_velocity
+                + np.linalg.norm(next_point - candidate_point) / next_velocity
+            )
+
+        current_time = objective(current_parameter)
+        result = minimize_scalar(
+            objective,
+            bounds=(0.0, 1.0),
+            method="bounded",
+            options={"xatol": 1.0e-5},
+        )
+        if not result.success or not np.isfinite(result.fun):
+            return None
+        if np.isfinite(current_time) and result.fun >= current_time - self.pseudo_bending_epsilon:
+            return current_point.copy()
+
+        return self._boundary_point_on_surface(
+            surface,
+            horizontal_start + horizontal_direction * float(np.clip(result.x, 0.0, 1.0)),
+        )
+
+    def _closest_discontinuity_surface(self, point: NDArray[np.float64]):
+        if not self.earth_model.discontinuities:
+            return None
+
+        closest_surface = None
+        closest_distance = np.inf
+        for surface in self.earth_model.discontinuities:
+            distance = abs(float(point[2] - surface.depth_at(point[:2])))
+            if distance < closest_distance:
+                closest_distance = distance
+                closest_surface = surface
+        return closest_surface
+
+    def _point_side_against_surface(self, point: NDArray[np.float64], surface) -> int:
+        signed_distance = float(point[2] - surface.depth_at(point[:2]))
+        if abs(signed_distance) <= max(self.pseudo_bending_epsilon, 1.0e-9):
+            return 0
+        return -1 if signed_distance < 0.0 else 1
+
+    def _boundary_point_on_surface(
+        self,
+        surface,
+        horizontal_point: NDArray[np.float64],
+    ) -> NDArray[np.float64]:
+        candidate = np.empty(3, dtype=np.float64)
+        candidate[:2] = np.asarray(horizontal_point, dtype=np.float64)
+        candidate[2] = surface.depth_at(candidate[:2])
+        return candidate
     
     def _pseudo_bending(self, ray_path: RayPath, iteration_index: int = 0) -> float:
         """

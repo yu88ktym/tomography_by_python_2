@@ -26,7 +26,8 @@
 - `src/seismic_tomography/experiments`: current の既存 viewer と最小実験
 - `experiments/shared`: top-level experiments の共通部品
 - `experiments/test_step1`: step1 用 case set
-- `experiments/test_step2` 以降: これから埋めていく skeleton
+- `experiments/test_step2`: step2-a の current preview と step2-b skeleton
+- `experiments/test_step3` 以降: これから埋めていく skeleton
 
 ## 3. ディレクトリ構成
 
@@ -80,17 +81,57 @@ experiments/
 | [experiments/test_step1/a_fixed_boundary/run_case_visualizer.py](../experiments/test_step1/a_fixed_boundary/run_case_visualizer.py) | step1-a の固定交点ケース可視化 | current runnable |
 | [experiments/test_step1/a_fixed_boundary/run_case_suite.py](../experiments/test_step1/a_fixed_boundary/run_case_suite.py) | step1-a の case 一括実行 | current runnable |
 | [experiments/test_step1/base_pseudo_bending](../experiments/test_step1/base_pseudo_bending) | step1-base の移行先 | placeholder |
-| [experiments/test_step1/b_snell](../experiments/test_step1/b_snell) | step1-b の移行先 | placeholder |
-| [experiments/test_step2](../experiments/test_step2) | initial ray family の verification 先 | placeholder |
-| [experiments/test_step3](../experiments/test_step3) | Excel control preview の verification 先 | placeholder |
-| [experiments/test_step4](../experiments/test_step4) | real data sampling preview の verification 先 | placeholder |
+| [experiments/test_step1/b_snell](../experiments/test_step1/b_snell) | step1-b の Snell 境界更新ケース | current runnable |
+| [experiments/test_step2](../experiments/test_step2) | initial ray family の verification 先 | step2-a current runnable / step2-b skeleton |
+| [experiments/test_step3](../experiments/test_step3) | Excel control preview の verification 先 | runnable skeleton |
+| [experiments/test_step4](../experiments/test_step4) | real data sampling preview の verification 先 | runnable skeleton |
 
-## 5. 実行可能プログラム一覧
+## 5. visualizer の標準ひな形
+
+current の visualizer は、step ごとの比較がしやすいように次のレイアウトへ揃えます。
+
+- 左: 点・線・速度プロファイルの凡例
+- 中央: 波線経路の主図と速度プロファイル
+- 右: case_id、走時、残差、収束状態などの文字情報
+- 下段: RMS 更新量、打ち切り誤差、RMS 残差の収束確認グラフ
+
+現在このひな形に沿っている runnable program は次の 7 つです。
+
+- [src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py](../src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py)
+- [experiments/test_step1/a_fixed_boundary/run_case_visualizer.py](../experiments/test_step1/a_fixed_boundary/run_case_visualizer.py)
+- [experiments/test_step1/b_snell/run_case_visualizer.py](../experiments/test_step1/b_snell/run_case_visualizer.py)
+- [experiments/test_step2/template_preview/initial_ray_family_visualizer.py](../experiments/test_step2/template_preview/initial_ray_family_visualizer.py)
+- [experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py](../experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py)
+- [experiments/test_step3/control_preview/control_preview_visualizer.py](../experiments/test_step3/control_preview/control_preview_visualizer.py)
+- [experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py](../experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py)
+
+例図:
+
+![visualizer template example](../output/pseudo_bending_visualizer.png)
+
+この例図は次のコマンドで再生成できます。
+
+```bash
+cd /home/yu88_/tomography_by_python && uv run python src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py --no-show --save-path output/pseudo_bending_visualizer.png
+```
+
+## 6. 実行可能プログラム一覧
 
 この節では、実行入口だけを列挙します。
 共有 module や helper はここには含めません。
 
-### 5.1 current runnable programs
+current の標準表記は、module 実行の `python -m package.module` ではなく、直接ファイルを渡す次の形です。
+
+```bash
+cd /home/yu88_/tomography_by_python && uv run python path/to/file.py
+```
+
+`-m` 形式では Python module 名を dotted path で渡すため、末尾は `.py` になりません。
+current の runnable program は、直感的に追いやすいように直接 `.py` 実行の形へ揃えます。
+
+### 6.1 current step1 runnable programs
+
+#### step1-base / current reference
 
 1. [src/seismic_tomography/experiments/domain_layer/single_source_single_receiver.py](../src/seismic_tomography/experiments/domain_layer/single_source_single_receiver.py)
 
@@ -99,7 +140,7 @@ experiments/
    実行コマンド:
 
    ```bash
-   cd /home/yu88_/tomography_by_python && uv run python -m seismic_tomography.experiments.domain_layer.single_source_single_receiver
+   cd /home/yu88_/tomography_by_python && uv run python src/seismic_tomography/experiments/domain_layer/single_source_single_receiver.py
    ```
 
 2. [src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py](../src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py)
@@ -109,14 +150,16 @@ experiments/
    実行コマンド:
 
    ```bash
-   cd /home/yu88_/tomography_by_python && uv run python -m seismic_tomography.experiments.domain_layer.pseudo_bending_visualizer
+   cd /home/yu88_/tomography_by_python && uv run python src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py
    ```
 
    ヘッドレス保存コマンド:
 
    ```bash
-   cd /home/yu88_/tomography_by_python && uv run python -m seismic_tomography.experiments.domain_layer.pseudo_bending_visualizer --no-show --save-path output/pseudo_bending_visualizer.png
+   cd /home/yu88_/tomography_by_python && uv run python src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py --no-show --save-path output/pseudo_bending_visualizer.png
    ```
+
+#### step1-a fixed boundary
 
 3. [experiments/test_step1/a_fixed_boundary/run_case_visualizer.py](../experiments/test_step1/a_fixed_boundary/run_case_visualizer.py)
 
@@ -125,13 +168,13 @@ experiments/
    実行コマンド:
 
    ```bash
-   cd /home/yu88_/tomography_by_python && uv run python -m experiments.test_step1.a_fixed_boundary.run_case_visualizer
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/a_fixed_boundary/run_case_visualizer.py
    ```
 
    既定ケースを保存だけしたい場合:
 
    ```bash
-   cd /home/yu88_/tomography_by_python && uv run python -m experiments.test_step1.a_fixed_boundary.run_case_visualizer --no-show --save-path output/step1_a_fixed_boundary.png
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/a_fixed_boundary/run_case_visualizer.py --no-show --save-path output/step1_a_fixed_boundary.png
    ```
 
 4. [experiments/test_step1/a_fixed_boundary/run_case_suite.py](../experiments/test_step1/a_fixed_boundary/run_case_suite.py)
@@ -141,13 +184,41 @@ experiments/
    実行コマンド:
 
    ```bash
-   cd /home/yu88_/tomography_by_python && uv run python -m experiments.test_step1.a_fixed_boundary.run_case_suite
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/a_fixed_boundary/run_case_suite.py
    ```
 
-### 5.2 placeholder programs
+#### step1-b Snell
 
-以下は path と command を先に確保している placeholder です。
-現時点では実行すると planned message を返します。
+5. [experiments/test_step1/b_snell/run_case_visualizer.py](../experiments/test_step1/b_snell/run_case_visualizer.py)
+
+   役割: step1-b として、直達 1 境界ケースで Snell 更新前後の boundary point 移動を可視化します。
+
+   実行コマンド:
+
+   ```bash
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/b_snell/run_case_visualizer.py
+   ```
+
+   既定ケースを保存だけしたい場合:
+
+   ```bash
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/b_snell/run_case_visualizer.py --no-show --save-path output/step1_b_snell.png
+   ```
+
+6. [experiments/test_step1/b_snell/run_case_suite.py](../experiments/test_step1/b_snell/run_case_suite.py)
+
+   役割: `cases/` 配下の step1-b case 群を一括実行して、fixed boundary と Snell 更新後の residual を要約出力します。
+
+   実行コマンド:
+
+   ```bash
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/b_snell/run_case_suite.py
+   ```
+
+### 6.2 step2 以降の entrypoint
+
+以下は step2 以降の current entrypoint です。
+step2-a は case JSON と domain の template factory を使う current runnable で、step2-b 以降は標準ひな形の runnable skeleton です。
 
 1. [experiments/test_step1/base_pseudo_bending/run_case_visualizer.py](../experiments/test_step1/base_pseudo_bending/run_case_visualizer.py)
 
@@ -156,7 +227,7 @@ experiments/
    実行コマンド:
 
    ```bash
-   cd /home/yu88_/tomography_by_python && uv run python -m experiments.test_step1.base_pseudo_bending.run_case_visualizer
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/base_pseudo_bending/run_case_visualizer.py
    ```
 
 2. [experiments/test_step1/base_pseudo_bending/run_case_suite.py](../experiments/test_step1/base_pseudo_bending/run_case_suite.py)
@@ -166,70 +237,56 @@ experiments/
    実行コマンド:
 
    ```bash
-   cd /home/yu88_/tomography_by_python && uv run python -m experiments.test_step1.base_pseudo_bending.run_case_suite
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/base_pseudo_bending/run_case_suite.py
    ```
 
-3. [experiments/test_step1/b_snell/run_case_visualizer.py](../experiments/test_step1/b_snell/run_case_visualizer.py)
+3. [experiments/test_step2/template_preview/initial_ray_family_visualizer.py](../experiments/test_step2/template_preview/initial_ray_family_visualizer.py)
 
-   役割: step1-b の Snell 導入後 case を可視化する予定の entrypoint です。
+   役割: step2-a として、case JSON の template_rules から direct / turning / headwave の initial ray family を生成して geometry preview を確認します。
 
    実行コマンド:
 
    ```bash
-   cd /home/yu88_/tomography_by_python && uv run python -m experiments.test_step1.b_snell.run_case_visualizer
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/template_preview/initial_ray_family_visualizer.py
    ```
 
-4. [experiments/test_step1/b_snell/run_case_suite.py](../experiments/test_step1/b_snell/run_case_suite.py)
+   既定ケースを保存だけしたい場合:
 
-   役割: step1-b の case 群一括実行用 placeholder です。
+   ```bash
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/template_preview/initial_ray_family_visualizer.py --no-show --save-path output/step2_a_initial_ray_family.png
+   ```
+
+4. [experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py](../experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py)
+
+   役割: candidate ごとの収束と選択を可視化する runnable skeleton です。
 
    実行コマンド:
 
    ```bash
-   cd /home/yu88_/tomography_by_python && uv run python -m experiments.test_step1.b_snell.run_case_suite
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py
    ```
 
-5. [experiments/test_step2/template_preview/initial_ray_family_visualizer.py](../experiments/test_step2/template_preview/initial_ray_family_visualizer.py)
+5. [experiments/test_step3/control_preview/control_preview_visualizer.py](../experiments/test_step3/control_preview/control_preview_visualizer.py)
 
-   役割: initial ray family の geometry preview 用 entrypoint です。
+   役割: Excel control の preview と rule summary を確認する runnable skeleton です。
 
    実行コマンド:
 
    ```bash
-   cd /home/yu88_/tomography_by_python && uv run python -m experiments.test_step2.template_preview.initial_ray_family_visualizer
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step3/control_preview/control_preview_visualizer.py
    ```
 
-6. [experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py](../experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py)
+6. [experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py](../experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py)
 
-   役割: candidate ごとの収束と選択を可視化する予定の entrypoint です。
+   役割: real_data sampling の preview を確認する runnable skeleton です。
 
    実行コマンド:
 
    ```bash
-   cd /home/yu88_/tomography_by_python && uv run python -m experiments.test_step2.trace_candidates.initial_ray_trace_visualizer
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py
    ```
 
-7. [experiments/test_step3/control_preview/control_preview_visualizer.py](../experiments/test_step3/control_preview/control_preview_visualizer.py)
-
-   役割: Excel control の preview と rule summary を確認する予定の entrypoint です。
-
-   実行コマンド:
-
-   ```bash
-   cd /home/yu88_/tomography_by_python && uv run python -m experiments.test_step3.control_preview.control_preview_visualizer
-   ```
-
-8. [experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py](../experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py)
-
-   役割: real_data sampling の preview を確認する予定の entrypoint です。
-
-   実行コマンド:
-
-   ```bash
-   cd /home/yu88_/tomography_by_python && uv run python -m experiments.test_step4.sampling_preview.real_data_sampling_visualizer
-   ```
-
-## 6. case JSON の現在の責務
+## 7. case JSON の現在の責務
 
 top-level experiments では、program ごとにコード側へ値を埋め込むのではなく、case JSON で検証条件を切り替える方針です。
 
@@ -245,7 +302,7 @@ top-level experiments では、program ごとにコード側へ値を埋め込�
 
 したがって、step1-a のケースでは「震源位置、観測点位置、速度モデル、不連続面の本数と深さ」を JSON 側で切り替えられます。
 
-## 7. 今後の読み方
+## 8. 今後の読み方
 
 現状では、experiments の理解は次の順で読むのが最も分かりやすいです。
 

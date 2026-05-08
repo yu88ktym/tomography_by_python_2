@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+if __package__ is None or __package__ == "":
+    import sys
+    from pathlib import Path as _BootstrapPath
+
+    sys.path.insert(0, str(_BootstrapPath(__file__).resolve().parents[3]))
+
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,11 +15,18 @@ import numpy as np
 
 from experiments.shared.ray_tracing_case import RayTracingCase, load_ray_tracing_case
 from seismic_tomography.domain.earth_model.earth_model import EarthModel
+from seismic_tomography.experiments.viewer_layout import (
+    build_layer_velocity_profile,
+    collect_legend_entries,
+    create_standard_experiment_figure,
+    plot_convergence_history,
+    plot_velocity_profile,
+    render_external_legend,
+)
 from seismic_tomography.domain.ray_path import RayPath
 from seismic_tomography.domain.ray_tracing.ray_tracing_factory import (
     PseudoBendingAndSnellRayTracingFactory,
     PseudoBendingIterationDiagnostic,
-    build_headwave_initial_ray_path,
 )
 
 DEFAULT_CASE_JSON_PATH = Path(__file__).with_name("cases") / "two_layer_single_boundary.json"
@@ -47,17 +60,16 @@ def run_case(case_json_path: Path = DEFAULT_CASE_JSON_PATH) -> FixedBoundaryCase
     earth_model = case.build_earth_model()
     factory = case.solver.build_factory(earth_model)
 
-    initial_ray_path = build_headwave_initial_ray_path(
-        source_point=case.source,
-        receiver_point=case.receiver,
+    initial_ray_path = RayPath.from_endpoints(
+        source=case.source,
+        receiver=case.receiver,
         phase=case.phase,
-        earth_model=earth_model,
-        turning_depth_ratio=case.solver.initial_turning_depth_ratio,
     )
     fixed_boundary_ray_path = copy_ray_path(initial_ray_path)
     factory._add_discontinuities_cross_point(fixed_boundary_ray_path)
 
     final_ray_path = copy_ray_path(fixed_boundary_ray_path)
+    factory._snell_law = lambda _ray_path: None
     diagnostics = tuple(
         factory.iterate_ray_path(
             final_ray_path,
@@ -76,12 +88,9 @@ def run_case(case_json_path: Path = DEFAULT_CASE_JSON_PATH) -> FixedBoundaryCase
 
 
 def create_case_figure(result: FixedBoundaryCaseResult):
-    figure, (axis, info_axis) = plt.subplots(
-        1,
-        2,
-        figsize=(13.0, 6.5),
-        gridspec_kw={"width_ratios": [3.0, 1.2]},
-    )
+    figure, layout = create_standard_experiment_figure()
+    axis = layout.main_axis
+    info_axis = layout.info_axis
 
     for discontinuity in result.case.discontinuities:
         axis.axhline(discontinuity.depth, color="#888888", linestyle="--", linewidth=1.0)
@@ -156,7 +165,37 @@ def create_case_figure(result: FixedBoundaryCaseResult):
     axis.set_ylabel("depth [km]")
     axis.invert_yaxis()
     axis.grid(True, alpha=0.3)
-    axis.legend(loc="upper left")
+
+    stacked_paths = np.vstack(
+        (
+            result.initial_ray_path.ray_path,
+            result.fixed_boundary_ray_path.ray_path,
+            result.final_ray_path.ray_path,
+        )
+    )
+    min_colatitude = float(np.min(stacked_paths[:, 0]))
+    max_colatitude = float(np.max(stacked_paths[:, 0]))
+    min_depth = float(np.min(stacked_paths[:, 2]))
+    max_depth = float(np.max(stacked_paths[:, 2]))
+    colatitude_margin = 0.08 * max(max_colatitude - min_colatitude, 1.0)
+    depth_margin = 0.08 * max(max_depth - min_depth, 1.0)
+    axis.set_xlim(min_colatitude - colatitude_margin, max_colatitude + colatitude_margin)
+    axis.set_ylim(max_depth + depth_margin, min_depth - depth_margin)
+
+    profile_depths, p_velocities, s_velocities = build_layer_velocity_profile(result.case.velocity_layers)
+    plot_velocity_profile(
+        layout.velocity_axis,
+        profile_depths,
+        p_velocities,
+        s_velocities,
+        title="velocity profile",
+        xlabel="velocity [km/s]",
+        use_step_plot=True,
+        y_limits=axis.get_ylim(),
+    )
+
+    legend_handles, legend_labels = collect_legend_entries(axis, layout.velocity_axis)
+    render_external_legend(layout.legend_axis, legend_handles, legend_labels, title="Legend")
 
     last_diagnostic = result.diagnostics[-1] if result.diagnostics else None
     crossing_count = 0 if result.final_ray_path.discontinuity_cross_index is None else result.final_ray_path.M
@@ -181,7 +220,19 @@ def create_case_figure(result: FixedBoundaryCaseResult):
         ha="left",
         family="monospace",
     )
-    figure.tight_layout()
+
+    plot_convergence_history(
+        layout.primary_metric_axis,
+        layout.secondary_metric_axis,
+        result.diagnostics,
+        primary_title="RMS delta / tolerance",
+        secondary_title="RMS residual history",
+        primary_label="residual delta",
+        secondary_label="residual",
+        tolerance_label="tolerance",
+        x_label="iteration",
+    )
+
     return figure
 
 

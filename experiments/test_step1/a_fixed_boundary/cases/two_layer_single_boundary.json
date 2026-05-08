@@ -4,7 +4,7 @@
   "source": {
     "colatitude": 8.0,
     "longitude": 0.0,
-    "depth": 20.0
+    "depth": 80.0
   },
   "receiver": {
     "colatitude": 0.0,
@@ -15,6 +15,12 @@
     "layers": [
       {
         "depth_top": 0.0,
+        "depth_bottom": 15.0,
+        "vp": 5.3,
+        "vs": 3.0
+      },
+      {
+        "depth_top": 15.0,
         "depth_bottom": 35.0,
         "vp": 5.8,
         "vs": 3.4
@@ -29,11 +35,15 @@
   },
   "discontinuities": [
     {
+      "name": "conrad",
+      "depth": 15.0
+    },
+    {
       "name": "moho",
       "depth": 35.0
     }
   ],
-  "observed_travel_time": 14.0,
+  "observed_travel_time": 11.554245,
   "solver": {
     "max_iterations": 6,
     "update_scale_start": 1.1,

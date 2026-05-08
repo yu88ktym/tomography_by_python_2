@@ -309,3 +309,23 @@ def test_iteration_figure_moves_iterations_with_left_right_keys() -> None:
     viewer.on_key_release(SimpleNamespace(key="shift"))
     assert viewer.shift_pressed is False
     plt.close(figure)
+
+
+def test_iteration_figure_uses_standard_visualizer_template() -> None:
+    results = build_experiments(
+        max_iterations=5,
+        phase="P",
+        turning_depth_ratio=0.6,
+        update_scale_start=1.0,
+        update_scale_end=1.0,
+        in_japanese=True,
+        number_format="standard",
+        simulation_parameters_list=build_default_pseudo_bending_simulation_parameters()[:1],
+    )
+
+    figure = create_iteration_figure(results, in_japanese=True, number_format="standard")
+    viewer = figure._pseudo_bending_iteration_viewer
+
+    assert len(figure.axes) == 8
+    assert viewer.legend_axis.get_legend() is not None
+    plt.close(figure)
