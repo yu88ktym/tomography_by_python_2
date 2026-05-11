@@ -12,6 +12,7 @@ observed travel time がある case でも、収束判定と最終比較指標�
 | step1-base | 受け皿のみ | top-level 側への移行先 | `experiments/test_step1/base_pseudo_bending/` |
 | step1-a | 実装済み | 不連続面交点を固定した pseudo-bending | `experiments/test_step1/a_fixed_boundary/run_case_visualizer.py` |
 | step1-b | 実装済み | Snell 則で境界点を更新する 1 境界 case | `experiments/test_step1/b_snell/run_case_visualizer.py` |
+| step1-c | 実装済み | 複数 seed から pseudo-bending + Snell の独立収束を追跡 | `experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py` |
 | step2-a | 実装済み | 初期波線群の幾何 preview | `experiments/test_step2/template_preview/initial_ray_family_visualizer.py` |
 | step2-b | 実装済み | 候補ごとの追跡結果と選択比較 | `experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py` |
 | step3-a | 実装済み | control row の accept / skip preview | `experiments/test_step3/control_preview/control_preview_visualizer.py` |
@@ -26,6 +27,6 @@ observed travel time がある case でも、収束判定と最終比較指標�
 
 ```bash
 cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/a_fixed_boundary/run_case_visualizer.py
-cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/a_fixed_boundary/run_case_suite.py
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py
 ```
 

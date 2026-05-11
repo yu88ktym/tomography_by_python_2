@@ -203,11 +203,82 @@ def test_add_middle_points_inserts_midpoints_and_updates_discontinuity_indices()
     added = factory._add_middle_points(ray_path)
 
     assert added is True
-    assert ray_path.N == 5
+    assert ray_path.N == 7
     np.testing.assert_allclose(ray_path.ray_path[1], np.array([10.0, 20.0, 140.0]))
     np.testing.assert_allclose(ray_path.ray_path[2], np.array([10.0, 20.0, 280.0]))
-    np.testing.assert_allclose(ray_path.ray_path[3], np.array([12.0, 21.0, 280.0]))
-    np.testing.assert_array_equal(ray_path.discontinuity_cross_index, np.array([3], dtype=np.int64))
+    np.testing.assert_allclose(ray_path.ray_path[3], np.array([11.0, 20.5, 280.0]))
+    np.testing.assert_allclose(ray_path.ray_path[4], np.array([12.0, 21.0, 280.0]))
+    np.testing.assert_allclose(ray_path.ray_path[5], np.array([12.0, 21.0, 260.0]))
+    np.testing.assert_array_equal(ray_path.discontinuity_cross_index, np.array([4], dtype=np.int64))
+
+
+def test_insertable_segment_mask_keeps_refinement_available_around_discontinuity_points() -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 100.0, 200.0],
+        p_velocities=[6.0, 7.0, 8.0],
+        s_velocities=[3.5, 4.0, 4.5],
+        discontinuities=[
+            FixedDepthDiscontinuity(name="moho", depth=20.0),
+            FixedDepthDiscontinuity(name="lab", depth=50.0),
+        ],
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(earth_model=earth_model, max_iterations=3)
+    ray_path = RayPath(
+        phase="P",
+        receiver=np.array([0.0, 0.0, 0.0]),
+        source=np.array([10.0, 0.0, 10.0]),
+        discontinuity_cross_index=np.array([1, 2, 5, 6], dtype=np.int64),
+        ray_path=np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 20.0],
+                [0.0, 0.0, 50.0],
+                [0.0, 0.0, 60.0],
+                [10.0, 0.0, 60.0],
+                [10.0, 0.0, 50.0],
+                [10.0, 0.0, 20.0],
+                [10.0, 0.0, 10.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+
+    np.testing.assert_array_equal(
+        factory._insertable_segment_mask(ray_path),
+        np.array([True, True, True, True, True, True, True]),
+    )
+
+
+def test_insertable_segment_mask_blocks_segments_that_follow_same_discontinuity_surface() -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 100.0, 200.0],
+        p_velocities=[6.0, 7.0, 8.0],
+        s_velocities=[3.5, 4.0, 4.5],
+        discontinuities=[
+            FixedDepthDiscontinuity(name="moho", depth=20.0),
+        ],
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(earth_model=earth_model, max_iterations=3)
+    ray_path = RayPath(
+        phase="P",
+        receiver=np.array([0.0, 0.0, 0.0]),
+        source=np.array([10.0, 0.0, 10.0]),
+        discontinuity_cross_index=np.array([1, 2], dtype=np.int64),
+        ray_path=np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 20.0],
+                [10.0, 0.0, 20.0],
+                [10.0, 0.0, 10.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+
+    np.testing.assert_array_equal(
+        factory._insertable_segment_mask(ray_path),
+        np.array([True, False, True]),
+    )
 
 
 def test_add_discontinuity_cross_points_inserts_fixed_points_in_path_order() -> None:

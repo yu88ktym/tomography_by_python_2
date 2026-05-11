@@ -9,3 +9,7 @@ top-level `experiments/test_step1` の ray tracing case は、すべて
 - `base_pseudo_bending/`: 連続媒体での baseline
 - `a_fixed_boundary/`: 不連続面交点を不動点として扱う step1-a
 - `b_snell/`: Snell 則導入後の step1-b
+- `c_pseudo_bending_and_snell/`: 複数 seed から pseudo-bending + Snell の独立収束を追う step1-c
+
+打切り条件の mode 切替そのものは product code 側で step1-d として実装済みで、
+top-level `experiments/test_step1` では比較を安定させるため理論走時更新量に固定しています。

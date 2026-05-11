@@ -10,6 +10,8 @@
 - 各 step の verification case set がどこにあり、何を確認するためのものか
 - 各プログラムをそのまま貼り付けて実行できるコマンド
 
+この文書では、step 名をクリックすると [ray_tracing_implementation_strategy.md](ray_tracing_implementation_strategy.md) の該当通番へ飛べるようにします。
+
 ## 2. experiments 全体の位置づけ
 
 この repository の experiments は、現在 2 系統あります。
@@ -26,24 +28,27 @@
 - `src/seismic_tomography/experiments`: current の既存 viewer と最小実験
 - `experiments/shared`: top-level experiments の共通部品
 - `experiments/test_step1`: step1 用 case set
-- `experiments/test_step2`: step2-a / step2-b の current runnable
-- `experiments/test_step3`: step3-a の current runnable
-- `experiments/test_step4`: step4 preview の skeleton
+- `experiments/test_step2`: [step2-a / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-a) / [step2-b / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-b) の current runnable
+- `experiments/test_step3`: [step3-a / 9.2](ray_tracing_implementation_strategy.md#strategy-step3-a) の current runnable
+- `experiments/test_step4`: [step4-a / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-a) / [step4-b / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-b) preview の skeleton
 
 ## 3. 現在の進捗サマリ
 
 top-level `experiments/` の現在位置を step ごとにまとめると次の通りです。
 
-| step | status | 現在見える実装面 | 主な確認入口 |
+| strategy 通番 | status | 現在見える実装面 | 主な確認入口 |
 | --- | --- | --- | --- |
-| step1-base | 受け皿のみ | top-level 移行先の placeholder | `experiments/test_step1/base_pseudo_bending/run_case_visualizer.py` |
-| step1-a | 実装済み | 不連続面交点を固定した反復 | `experiments/test_step1/a_fixed_boundary/run_case_visualizer.py` |
-| step1-b | 実装済み | Snell 則による境界点更新、角度表示、suite 比較 | `experiments/test_step1/b_snell/run_case_visualizer.py` |
-| step2-a | 実装済み | direct / turning / headwave の初期波線群 preview | `experiments/test_step2/template_preview/initial_ray_family_visualizer.py` |
-| step2-b | 実装済み | 候補波線の追跡と選択比較 | `experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py` |
-| step3-a | 実装済み | control row を rule に正規化し accept / skip を preview | `experiments/test_step3/control_preview/control_preview_visualizer.py` |
-| step3-b | 未着手 | control factory と採否説明 presenter の統合 | 今後追加 |
-| step4 | 骨格のみ | real data sampling preview の雛形 | `experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py` |
+| [step1-base / 7.5](ray_tracing_implementation_strategy.md#strategy-step1-base) | 受け皿のみ | top-level 移行先の placeholder | `experiments/test_step1/base_pseudo_bending/run_case_visualizer.py` |
+| [step1-a / 8.2](ray_tracing_implementation_strategy.md#strategy-step1-a) | 実装済み | 不連続面交点を固定した反復 | `experiments/test_step1/a_fixed_boundary/run_case_visualizer.py` |
+| [step1-b / 8.3](ray_tracing_implementation_strategy.md#strategy-step1-b) | 実装済み | Snell 則による境界点更新、角度表示、suite 比較 | `experiments/test_step1/b_snell/run_case_visualizer.py` |
+| [step1-c / 8.4](ray_tracing_implementation_strategy.md#strategy-step1-c) | 実装済み | fixed Conrad / Moho surface + sampled 1D velocity profile で multi-seed 収束を追跡 | `experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py` |
+| [step1-d / 8.5](ray_tracing_implementation_strategy.md#strategy-step1-d) | 実装済み | step1-a / step1-b / step1-c をまたいで convergence mode を検証 | `experiments/test_step1/a_fixed_boundary/run_case_visualizer.py` ほか |
+| [step2-a / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-a) | 実装済み | direct / layer_dive の初期波線群 preview | `experiments/test_step2/template_preview/initial_ray_family_visualizer.py` |
+| [step2-b / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-b) | 実装済み | 候補波線の追跡と選択比較 | `experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py` |
+| [step3-a / 9.2](ray_tracing_implementation_strategy.md#strategy-step3-a) | 実装済み | control row を rule に正規化し accept / skip を preview | `experiments/test_step3/control_preview/control_preview_visualizer.py` |
+| [step3-b / 9.2](ray_tracing_implementation_strategy.md#strategy-step3-b) | 未着手 | control factory と採否説明 presenter の統合 | 今後追加 |
+| [step4-a / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-a) | 骨格のみ | real-data event/pick sampling preview の配置先 | `experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py` |
+| [step4-b / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-b) | 骨格のみ | sampled result の tracing / residual 可視化は未実装 | `experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py` |
 
 見方:
 
@@ -53,44 +58,28 @@ top-level `experiments/` の現在位置を step ごとにまとめると次の�
 
 ## 4. ディレクトリ構成
 
-```text
-src/seismic_tomography/experiments/
-  bending_drawer.py
-  domain_layer/
-    pseudo_bending_simulation_parameters.py
-    pseudo_bending_visualizer.py
-    single_source_single_receiver.py
-
-experiments/
-  shared/
-    ray_tracing_case.py
-    schemas/
-      ray_tracing_case.schema.json
-    viewer/
-      bending_drawer.py
-  test_step1/
-    base_pseudo_bending/
-      run_case_visualizer.py
-      run_case_suite.py
-    a_fixed_boundary/
-      cases/
-      run_case_visualizer.py
-      run_case_suite.py
-    b_snell/
-      run_case_visualizer.py
-      run_case_suite.py
-  test_step2/
-    template_preview/
-      initial_ray_family_visualizer.py
-    trace_candidates/
-      initial_ray_trace_visualizer.py
-  test_step3/
-    control_preview/
-      control_preview_visualizer.py
-  test_step4/
-    sampling_preview/
-      real_data_sampling_visualizer.py
-```
+- `src/seismic_tomography/experiments/`
+   current 実装側の viewer と最小実験です。
+- `src/seismic_tomography/experiments/domain_layer/`
+   `pseudo_bending_visualizer.py`、`pseudo_bending_simulation_parameters.py`、`single_source_single_receiver.py` を置きます。
+- `experiments/shared/`
+   top-level experiments の共通 loader、schema、viewer helper を置きます。
+- `experiments/test_step1/base_pseudo_bending/`
+   [step1-base / 7.5](ray_tracing_implementation_strategy.md#strategy-step1-base) の受け皿です。
+- `experiments/test_step1/a_fixed_boundary/`
+   [step1-a / 8.2](ray_tracing_implementation_strategy.md#strategy-step1-a) の case と runnable を置きます。
+- `experiments/test_step1/b_snell/`
+   [step1-b / 8.3](ray_tracing_implementation_strategy.md#strategy-step1-b) の case と runnable を置きます。
+- `experiments/test_step1/c_pseudo_bending_and_snell/`
+   [step1-c / 8.4](ray_tracing_implementation_strategy.md#strategy-step1-c) の sampled 1D profile multi-seed viewer と case を置きます。
+- `experiments/test_step2/template_preview/`
+   [step2-a / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-a) の geometry preview を置きます。
+- `experiments/test_step2/trace_candidates/`
+   [step2-b / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-b) の candidate trace 比較を置きます。
+- `experiments/test_step3/control_preview/`
+   [step3-a / 9.2](ray_tracing_implementation_strategy.md#strategy-step3-a) の control preview を置きます。
+- `experiments/test_step4/sampling_preview/`
+   [step4-a / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-a) / [step4-b / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-b) の preview skeleton を置きます。
 
 ## 5. current の実験系 package の役割
 
@@ -100,13 +89,14 @@ experiments/
 | [src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py](../src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py) | pseudo-bending の反復可視化 | current runnable |
 | [src/seismic_tomography/experiments/bending_drawer.py](../src/seismic_tomography/experiments/bending_drawer.py) | shared viewer | library |
 | [experiments/shared/ray_tracing_case.py](../experiments/shared/ray_tracing_case.py) | top-level experiments 用 case JSON loader | library |
-| [experiments/test_step1/a_fixed_boundary/run_case_visualizer.py](../experiments/test_step1/a_fixed_boundary/run_case_visualizer.py) | step1-a の固定交点ケース可視化 | current runnable |
-| [experiments/test_step1/a_fixed_boundary/run_case_suite.py](../experiments/test_step1/a_fixed_boundary/run_case_suite.py) | step1-a の case 一括実行 | current runnable |
-| [experiments/test_step1/base_pseudo_bending](../experiments/test_step1/base_pseudo_bending) | step1-base の移行先 | placeholder |
-| [experiments/test_step1/b_snell](../experiments/test_step1/b_snell) | step1-b の Snell 境界更新ケース | current runnable |
-| [experiments/test_step2](../experiments/test_step2) | initial ray family の verification 先 | step2-a / step2-b current runnable |
-| [experiments/test_step3](../experiments/test_step3) | Excel control preview の verification 先 | step3-a current runnable |
-| [experiments/test_step4](../experiments/test_step4) | real data sampling preview の verification 先 | runnable skeleton |
+| [experiments/test_step1/a_fixed_boundary/run_case_visualizer.py](../experiments/test_step1/a_fixed_boundary/run_case_visualizer.py) | [step1-a / 8.2](ray_tracing_implementation_strategy.md#strategy-step1-a) の固定交点ケース可視化 | current runnable |
+| [experiments/test_step1/a_fixed_boundary/run_case_suite.py](../experiments/test_step1/a_fixed_boundary/run_case_suite.py) | [step1-a / 8.2](ray_tracing_implementation_strategy.md#strategy-step1-a) の case 一括実行 | current runnable |
+| [experiments/test_step1/base_pseudo_bending](../experiments/test_step1/base_pseudo_bending) | [step1-base / 7.5](ray_tracing_implementation_strategy.md#strategy-step1-base) の移行先 | placeholder |
+| [experiments/test_step1/b_snell](../experiments/test_step1/b_snell) | [step1-b / 8.3](ray_tracing_implementation_strategy.md#strategy-step1-b) の Snell 境界更新ケース | current runnable |
+| [experiments/test_step1/c_pseudo_bending_and_snell](../experiments/test_step1/c_pseudo_bending_and_snell) | [step1-c / 8.4](ray_tracing_implementation_strategy.md#strategy-step1-c) の sampled 1D profile multi-seed viewer | current runnable |
+| [experiments/test_step2](../experiments/test_step2) | initial ray family の verification 先 | [step2-a / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-a) / [step2-b / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-b) current runnable |
+| [experiments/test_step3](../experiments/test_step3) | Excel control preview の verification 先 | [step3-a / 9.2](ray_tracing_implementation_strategy.md#strategy-step3-a) current runnable |
+| [experiments/test_step4](../experiments/test_step4) | real data sampling preview の verification 先 | [step4-a / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-a) / [step4-b / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-b) runnable skeleton |
 
 ## 6. visualizer の標準ひな形
 
@@ -128,11 +118,12 @@ step1 以降の top-level ray tracing case では、層境界を benchmark 用�
 右側情報欄の `fixed_tt` / `final_tt` / `travel_time` は、境界点を含む RayPath に対して
 不連続面の上下を one-sided に読み分ける同一の走時計算で評価した値です。
 
-現在このひな形に沿っている runnable program は次の 7 つです。
+現在このひな形に沿っている runnable program は次の 8 つです。
 
 - [src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py](../src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py)
 - [experiments/test_step1/a_fixed_boundary/run_case_visualizer.py](../experiments/test_step1/a_fixed_boundary/run_case_visualizer.py)
 - [experiments/test_step1/b_snell/run_case_visualizer.py](../experiments/test_step1/b_snell/run_case_visualizer.py)
+- [experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py](../experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py)
 - [experiments/test_step2/template_preview/initial_ray_family_visualizer.py](../experiments/test_step2/template_preview/initial_ray_family_visualizer.py)
 - [experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py](../experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py)
 - [experiments/test_step3/control_preview/control_preview_visualizer.py](../experiments/test_step3/control_preview/control_preview_visualizer.py)
@@ -164,7 +155,7 @@ current の runnable program は、直感的に追いやすいように直接 `.
 
 ### 7.1 current step1 runnable programs
 
-#### step1-base / current reference
+#### [step1-base / 7.5](ray_tracing_implementation_strategy.md#strategy-step1-base) current reference
 
 1. [src/seismic_tomography/experiments/domain_layer/single_source_single_receiver.py](../src/seismic_tomography/experiments/domain_layer/single_source_single_receiver.py)
 
@@ -192,11 +183,11 @@ current の runnable program は、直感的に追いやすいように直接 `.
    cd /home/yu88_/tomography_by_python && uv run python src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py --no-show --save-path output/pseudo_bending_visualizer.png
    ```
 
-#### step1-a fixed boundary
+#### [step1-a / 8.2](ray_tracing_implementation_strategy.md#strategy-step1-a) fixed boundary
 
 3. [experiments/test_step1/a_fixed_boundary/run_case_visualizer.py](../experiments/test_step1/a_fixed_boundary/run_case_visualizer.py)
 
-   役割: step1-a として、不連続面交点を不動点にしたケースを 1 件可視化します。
+   役割: [step1-a / 8.2](ray_tracing_implementation_strategy.md#strategy-step1-a) として、不連続面交点を不動点にしたケースを 1 件可視化します。
    top-level experiments では `solver.ray_tracing_convergence_mode=theoretical_travel_time_delta` を既定にし、
    打切りは理論走時更新量、最終比較は objective residual で確認します。
 
@@ -214,7 +205,7 @@ current の runnable program は、直感的に追いやすいように直接 `.
 
 4. [experiments/test_step1/a_fixed_boundary/run_case_suite.py](../experiments/test_step1/a_fixed_boundary/run_case_suite.py)
 
-   役割: `cases/` 配下の step1-a case 群を一括実行して、交点数・収束状態・残差を要約出力します。
+   役割: [step1-a / 8.2](ray_tracing_implementation_strategy.md#strategy-step1-a) の `cases/` 配下を一括実行して、交点数・収束状態・残差を要約出力します。
 
    実行コマンド:
 
@@ -222,11 +213,11 @@ current の runnable program は、直感的に追いやすいように直接 `.
    cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/a_fixed_boundary/run_case_suite.py
    ```
 
-#### step1-b Snell
+#### [step1-b / 8.3](ray_tracing_implementation_strategy.md#strategy-step1-b) Snell
 
 5. [experiments/test_step1/b_snell/run_case_visualizer.py](../experiments/test_step1/b_snell/run_case_visualizer.py)
 
-   役割: step1-b として、直達 1 境界ケースで Snell 更新前後の boundary point 移動を可視化します。
+   役割: [step1-b / 8.3](ray_tracing_implementation_strategy.md#strategy-step1-b) として、直達 1 境界ケースで Snell 更新前後の boundary point 移動を可視化します。
    observed travel time は fixed boundary との比較用に保持しつつ、収束判定は理論走時更新量で固定しています。
 
    実行コマンド:
@@ -243,7 +234,7 @@ current の runnable program は、直感的に追いやすいように直接 `.
 
 6. [experiments/test_step1/b_snell/run_case_suite.py](../experiments/test_step1/b_snell/run_case_suite.py)
 
-   役割: `cases/` 配下の step1-b case 群を一括実行して、fixed boundary と Snell 更新後の residual を要約出力します。
+   役割: [step1-b / 8.3](ray_tracing_implementation_strategy.md#strategy-step1-b) の `cases/` 配下を一括実行して、fixed boundary と Snell 更新後の residual を要約出力します。
 
    実行コマンド:
 
@@ -251,14 +242,34 @@ current の runnable program は、直感的に追いやすいように直接 `.
    cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/b_snell/run_case_suite.py
    ```
 
+#### [step1-c / 8.4](ray_tracing_implementation_strategy.md#strategy-step1-c) pseudo-bending + Snell
+
+7. [experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py](../experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py)
+
+   役割: [step1-c / 8.4](ray_tracing_implementation_strategy.md#strategy-step1-c) として、固定 Conrad / Moho surface と sampled 1D velocity profile に対し、`P direct`、`P via Conrad`、`P via Moho` を 1 本ずつ切り替えながら、
+   pseudo-bending + Snell の収束履歴を追跡します。`↑` / `↓` で seed 切替、`←` / `→` で iteration 移動、
+   Shift+キーまたは Shift+click で 10 iteration ずつ移動できます。
+
+   実行コマンド:
+
+   ```bash
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py
+   ```
+
+   既定ケースを保存だけしたい場合:
+
+   ```bash
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py --no-show --save-path output/step1_c_pseudo_bending_and_snell.png
+   ```
+
 ### 7.2 step2 以降の entrypoint
 
 以下は step2 以降の current entrypoint です。
-step2-a は case JSON と domain の template factory を使う current runnable で、step2-b は candidate trace と selection を比較できる current runnable です。step3-a も current runnable になっており、step4 は標準ひな形の runnable skeleton です。
+[step2-a / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-a) は case JSON と domain の template factory を使う current runnable で、[step2-b / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-b) は candidate trace と selection を比較できる current runnable です。[step3-a / 9.2](ray_tracing_implementation_strategy.md#strategy-step3-a) も current runnable になっており、[step4-a / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-a) / [step4-b / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-b) は標準ひな形の runnable skeleton です。
 
 1. [experiments/test_step1/base_pseudo_bending/run_case_visualizer.py](../experiments/test_step1/base_pseudo_bending/run_case_visualizer.py)
 
-   役割: current の pseudo-bending visualizer を top-level experiments へ移すための受け皿です。
+   役割: [step1-base / 7.5](ray_tracing_implementation_strategy.md#strategy-step1-base) の pseudo-bending visualizer を top-level experiments へ移すための受け皿です。
 
    実行コマンド:
 
@@ -268,7 +279,7 @@ step2-a は case JSON と domain の template factory を使う current runnable
 
 2. [experiments/test_step1/base_pseudo_bending/run_case_suite.py](../experiments/test_step1/base_pseudo_bending/run_case_suite.py)
 
-   役割: step1-base の case 群一括実行用 placeholder です。
+   役割: [step1-base / 7.5](ray_tracing_implementation_strategy.md#strategy-step1-base) の case 群一括実行用 placeholder です。
 
    実行コマンド:
 
@@ -278,7 +289,7 @@ step2-a は case JSON と domain の template factory を使う current runnable
 
 3. [experiments/test_step2/template_preview/initial_ray_family_visualizer.py](../experiments/test_step2/template_preview/initial_ray_family_visualizer.py)
 
-   役割: step2-a として、case JSON の template_rules から `P direct` と Conrad / Moho へ順に深く潜る initial ray family を生成して geometry preview を確認します。
+   役割: [step2-a / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-a) として、case JSON の template_rules から `P direct` と Conrad / Moho へ順に深く潜る initial ray family を生成して geometry preview を確認します。
 
    実行コマンド:
 
@@ -294,7 +305,7 @@ step2-a は case JSON と domain の template factory を使う current runnable
 
 4. [experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py](../experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py)
 
-   役割: step2-b として、InitialRayFamilyBuilder と InitialRayCandidateSelectionService を使い、candidate ごとの収束と選択を比較可視化します。
+   役割: [step2-b / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-b) として、InitialRayFamilyBuilder と InitialRayCandidateSelectionService を使い、candidate ごとの収束と選択を比較可視化します。
    標準ケースでは Conrad 15 km / Moho 35 km の成層モデルを使い、`P direct`、`P via Conrad`、`P via Moho` を比較します。
    top-level experiments では打切りを理論走時更新量で揃え、candidate の選択理由そのものは observed residual で比較します。
 
@@ -312,7 +323,7 @@ step2-a は case JSON と domain の template factory を使う current runnable
 
 5. [experiments/test_step3/control_preview/control_preview_visualizer.py](../experiments/test_step3/control_preview/control_preview_visualizer.py)
 
-   役割: step3-a として、control row を domain rule に正規化し、accept / skip 理由を preview する current runnable です。
+   役割: [step3-a / 9.2](ray_tracing_implementation_strategy.md#strategy-step3-a) として、control row を domain rule に正規化し、accept / skip 理由を preview する current runnable です。
 
    実行コマンド:
 
@@ -322,7 +333,7 @@ step2-a は case JSON と domain の template factory を使う current runnable
 
 6. [experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py](../experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py)
 
-   役割: real_data sampling の preview を確認する runnable skeleton です。
+   役割: [step4-a / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-a) と [step4-b / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-b) の preview を確認する runnable skeleton です。
 
    実行コマンド:
 
@@ -347,7 +358,13 @@ top-level experiments では、program ごとにコード側へ値を埋め込�
 `solver` には `ray_tracing_convergence_mode` も含まれます。
 top-level experiments の同梱 case JSON は、比較条件を一定にするため `theoretical_travel_time_delta` を明示しています。
 
-したがって、step1-a のケースでは「震源位置、観測点位置、速度モデル、不連続面の本数と深さ」を JSON 側で切り替えられます。
+したがって、[step1-a / 8.2](ray_tracing_implementation_strategy.md#strategy-step1-a) のケースでは「震源位置、観測点位置、速度モデル、不連続面の本数と深さ」を JSON 側で切り替えられます。
+
+例外として [experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py](../experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py) は [step1-c / 8.4](ray_tracing_implementation_strategy.md#strategy-step1-c) 専用の local loader を持ち、速度構造だけは sampled 1D profile として次のキーで受けます。
+
+- `velocity_model.depths`
+- `velocity_model.p_velocities`
+- `velocity_model.s_velocities`
 
 ## 8. 今後の読み方
 
@@ -355,5 +372,5 @@ top-level experiments の同梱 case JSON は、比較条件を一定にする�
 
 1. [src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py](../src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py) で current viewer の振る舞いを掴む
 2. [experiments/shared/ray_tracing_case.py](../experiments/shared/ray_tracing_case.py) で top-level case JSON の責務を確認する
-3. [experiments/test_step1/a_fixed_boundary/run_case_visualizer.py](../experiments/test_step1/a_fixed_boundary/run_case_visualizer.py) で step1-a の verification flow を確認する
+3. [experiments/test_step1/a_fixed_boundary/run_case_visualizer.py](../experiments/test_step1/a_fixed_boundary/run_case_visualizer.py) で [step1-a / 8.2](ray_tracing_implementation_strategy.md#strategy-step1-a) の verification flow を確認する
 4. [ddd/ray_tracing_implementation_strategy.md](ray_tracing_implementation_strategy.md) で step1-step4 の全体 roadmap を確認する

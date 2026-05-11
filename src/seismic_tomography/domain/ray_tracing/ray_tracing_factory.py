@@ -635,13 +635,33 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         if ray_path.discontinuity_cross_index is None:
             return insertable
 
+        path = ray_path.ray_path
         discontinuity_indices = np.asarray(ray_path.discontinuity_cross_index, dtype=np.int64)
-        left_blocked = discontinuity_indices - 1
-        left_blocked = left_blocked[left_blocked >= 0]
-        right_blocked = discontinuity_indices[discontinuity_indices < segment_count]
-        blocked_segments = np.unique(np.concatenate((left_blocked, right_blocked)))
-        insertable[blocked_segments] = False
+        left_vertex_indices = np.arange(segment_count, dtype=np.int64)
+        right_vertex_indices = left_vertex_indices + 1
+        left_is_discontinuity = np.isin(left_vertex_indices, discontinuity_indices)
+        right_is_discontinuity = np.isin(right_vertex_indices, discontinuity_indices)
+        shared_discontinuity_segments = np.flatnonzero(left_is_discontinuity & right_is_discontinuity)
+        for segment_index in shared_discontinuity_segments:
+            if self._segment_runs_along_discontinuity_surface(path[segment_index], path[segment_index + 1]):
+                insertable[segment_index] = False
         return insertable
+
+    def _segment_runs_along_discontinuity_surface(
+        self,
+        start_point: NDArray[np.float64],
+        end_point: NDArray[np.float64],
+    ) -> bool:
+        tolerance = max(self.pseudo_bending_epsilon * 100.0, 1.0e-9)
+        for surface in self.earth_model.discontinuities:
+            start_depth = surface.depth_at(start_point[:2])
+            end_depth = surface.depth_at(end_point[:2])
+            if abs(float(start_point[2]) - start_depth) > tolerance:
+                continue
+            if abs(float(end_point[2]) - end_depth) > tolerance:
+                continue
+            return True
+        return False
 
     def _movable_point_mask(self, ray_path: RayPath) -> NDArray[np.bool_]:
         interior_indices = np.arange(1, ray_path.N - 1, dtype=np.int64)

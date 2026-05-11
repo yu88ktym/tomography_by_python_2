@@ -143,5 +143,5 @@ settings に応じて次の CSV が出力されます。
 ## 現時点の到達点
 
 このプログラムは、CSV 入力、波線追跡、インバージョン接続、CSV 出力までの大枠は通っています。
-波線追跡については step1-c までの core 実装が入り、top-level `experiments/` で検証できる状態です。
+波線追跡については step1-d までの core 実装が入り、top-level `experiments/` で検証できる状態です。
 主な未完了範囲は、Excel 制御の step3、real data sampling の step4、そして inversion solver 本体です。
