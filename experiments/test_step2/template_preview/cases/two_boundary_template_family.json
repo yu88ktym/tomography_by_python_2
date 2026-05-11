@@ -4,7 +4,7 @@
   "source": {
     "colatitude": 12.0,
     "longitude": 0.0,
-    "depth": 100.0
+    "depth": 10.0
   },
   "receiver": {
     "colatitude": 0.0,
@@ -45,18 +45,18 @@
   ],
   "template_rules": [
     {
-      "name": "direct candidate",
+      "name": "P direct",
       "template_kind": "direct"
     },
     {
-      "name": "turning candidate",
-      "template_kind": "turning",
-      "turning_depth_ratio": 0.5
+      "name": "P via Conrad",
+      "template_kind": "layer_dive",
+      "target_discontinuity_name": "conrad"
     },
     {
-      "name": "headwave candidate",
-      "template_kind": "headwave",
-      "anchor_discontinuity_name": "moho"
+      "name": "P via Moho",
+      "template_kind": "layer_dive",
+      "target_discontinuity_name": "moho"
     }
   ]
 }

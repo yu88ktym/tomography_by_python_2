@@ -24,12 +24,17 @@ from seismic_tomography.domain.ray_tracing import InitialRayTemplateFactory
 DEFAULT_CASE_PATH = Path(__file__).resolve().parent / "cases" / "two_boundary_template_family.json"
 
 
-def _line_style_for(template_kind: str) -> tuple[str, str]:
+def _line_style_for(template_name: str, template_kind: str) -> tuple[str, str]:
+    normalized_name = template_name.lower()
     if template_kind == "direct":
         return "#7f7f7f", ":"
-    if template_kind == "turning":
+    if "conrad" in normalized_name:
         return "#1f77b4", "--"
-    return "#d62728", "-"
+    if "moho" in normalized_name:
+        return "#d62728", "-"
+    if template_kind == "layer_dive":
+        return "#2ca02c", "-."
+    return "#9467bd", "-"
 
 
 def build_visualizer_spec(case_path: Path = DEFAULT_CASE_PATH) -> PlaceholderSkeletonSpec:
@@ -43,7 +48,7 @@ def build_visualizer_spec(case_path: Path = DEFAULT_CASE_PATH) -> PlaceholderSke
 
     path_lines = []
     for template in templates:
-        color, linestyle = _line_style_for(template.template_kind)
+        color, linestyle = _line_style_for(template.name, template.template_kind)
         path_lines.append(
             PlaceholderPathLine(
                 label=template.name,
@@ -60,6 +65,8 @@ def build_visualizer_spec(case_path: Path = DEFAULT_CASE_PATH) -> PlaceholderSke
             f"case_id: {case.case_id}",
             f"phase: {case.phase}",
             f"template_count: {len(templates)}",
+            "default_family: P direct + deeper-layer candidates",
+            "default_model: Conrad 15 km / Moho 35 km",
             "implemented: InitialRayGenerationRule",
             "implemented: InitialRayTemplateFactory",
             "next_impl: InitialRayFamilyBuilder",

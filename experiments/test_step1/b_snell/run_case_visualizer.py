@@ -13,6 +13,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
+from experiments.shared.discontinuity_angle_report import build_discontinuity_angle_report_lines
 from experiments.shared.ray_tracing_case import RayTracingCase, load_ray_tracing_case
 from seismic_tomography.domain.earth_model.earth_model import EarthModel
 from seismic_tomography.experiments.viewer_layout import (
@@ -28,6 +29,7 @@ from seismic_tomography.domain.ray_tracing.ray_tracing_factory import (
     PseudoBendingAndSnellRayTracingFactory,
     PseudoBendingIterationDiagnostic,
 )
+from seismic_tomography.settings import THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE
 
 DEFAULT_CASE_JSON_PATH = Path(__file__).with_name("cases") / "two_layer_direct_single_boundary.json"
 
@@ -41,6 +43,8 @@ class SnellCaseResult:
     final_ray_path: RayPath
     diagnostics: tuple[PseudoBendingIterationDiagnostic, ...]
     fixed_boundary_residual: float
+    final_objective_residual: float
+    discontinuity_angle_report_lines: tuple[str, ...]
 
 
 def copy_ray_path(ray_path: RayPath) -> RayPath:
@@ -54,6 +58,28 @@ def copy_ray_path(ray_path: RayPath) -> RayPath:
         ray_path=ray_path.ray_path.copy(),
         travel_time=ray_path.travel_time,
     )
+
+
+def _convergence_plot_labels(convergence_mode: str) -> tuple[str, str, str, str]:
+    if convergence_mode == THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE:
+        return (
+            "travel-time delta / tolerance",
+            "theoretical travel-time history",
+            "travel-time delta",
+            "theoretical travel time",
+        )
+    return (
+        "RMS delta / tolerance",
+        "RMS residual history",
+        "residual delta",
+        "residual",
+    )
+
+
+def _final_residual_display(convergence_mode: str) -> str:
+    if convergence_mode == THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE:
+        return "unknown (theoretical mode)"
+    return "available"
 
 
 def run_case(case_json_path: Path = DEFAULT_CASE_JSON_PATH) -> SnellCaseResult:
@@ -82,6 +108,15 @@ def run_case(case_json_path: Path = DEFAULT_CASE_JSON_PATH) -> SnellCaseResult:
         )
     )
     final_ray_path.cal_travel_time(earth_model)
+    final_objective_residual = factory._travel_time_rms_residual(
+        final_ray_path,
+        observed_travel_time=case.observed_travel_time,
+    )
+    discontinuity_angle_report_lines = build_discontinuity_angle_report_lines(
+        discontinuities=case.discontinuities,
+        fixed_boundary_ray_path=fixed_boundary_ray_path,
+        diagnostics=diagnostics,
+    )
     return SnellCaseResult(
         case=case,
         earth_model=earth_model,
@@ -90,11 +125,13 @@ def run_case(case_json_path: Path = DEFAULT_CASE_JSON_PATH) -> SnellCaseResult:
         final_ray_path=final_ray_path,
         diagnostics=diagnostics,
         fixed_boundary_residual=fixed_boundary_residual,
+        final_objective_residual=final_objective_residual,
+        discontinuity_angle_report_lines=discontinuity_angle_report_lines,
     )
 
 
 def create_case_figure(result: SnellCaseResult):
-    figure, layout = create_standard_experiment_figure()
+    figure, layout = create_standard_experiment_figure(figsize=(16.4, 9.4))
     axis = layout.main_axis
     info_axis = layout.info_axis
 
@@ -215,6 +252,10 @@ def create_case_figure(result: SnellCaseResult):
     render_external_legend(layout.legend_axis, legend_handles, legend_labels, title="Legend")
 
     last_diagnostic = result.diagnostics[-1] if result.diagnostics else None
+    final_residual_display = _final_residual_display(result.case.solver.ray_tracing_convergence_mode)
+    primary_title, secondary_title, primary_label, secondary_label = _convergence_plot_labels(
+        result.case.solver.ray_tracing_convergence_mode,
+    )
     crossing_shift = float("nan")
     if result.final_ray_path.discontinuity_cross_index is not None:
         fixed_point = result.fixed_boundary_ray_path.ray_path[result.fixed_boundary_ray_path.discontinuity_cross_index[0]]
@@ -227,33 +268,42 @@ def create_case_figure(result: SnellCaseResult):
         1.0,
         "\n".join(
             [
-                f"case_id: {result.case.case_id}",
+                "case_id:",
+                f"  {result.case.case_id}",
                 f"phase: {result.case.phase}",
                 f"crossing_count: {result.final_ray_path.M}",
                 f"path_points: {result.final_ray_path.N}",
                 f"fixed_tt: {result.fixed_boundary_ray_path.travel_time:.6f} s",
                 f"final_tt: {result.final_ray_path.travel_time:.6f} s",
                 f"observed_tt: {result.case.observed_travel_time:.6f} s",
-                f"fixed_residual: {result.fixed_boundary_residual:.6f}",
-                f"final_residual: {np.nan if last_diagnostic is None else last_diagnostic.residual:.6f}",
+                f"fixed_objective_residual: {result.fixed_boundary_residual:.6f}",
+                f"final_residual: {final_residual_display}",
+                f"objective_residual: {result.final_objective_residual:.6f}",
+                "convergence_mode:",
+                f"  {result.case.solver.ray_tracing_convergence_mode}",
+                f"last_metric: {np.nan if last_diagnostic is None else last_diagnostic.residual:.6f}",
+                f"last_metric_delta: {np.nan if last_diagnostic is None else last_diagnostic.residual_delta:.6f}",
                 f"crossing_shift: {crossing_shift:.6f} km",
                 f"iterations: {len(result.diagnostics)}",
                 f"converged: {False if last_diagnostic is None else last_diagnostic.converged}",
+                "",
+                *result.discontinuity_angle_report_lines,
             ]
         ),
         va="top",
         ha="left",
         family="monospace",
+        fontsize=8.3,
     )
 
     plot_convergence_history(
         layout.primary_metric_axis,
         layout.secondary_metric_axis,
         result.diagnostics,
-        primary_title="RMS delta / tolerance",
-        secondary_title="RMS residual history",
-        primary_label="residual delta",
-        secondary_label="residual",
+        primary_title=primary_title,
+        secondary_title=secondary_title,
+        primary_label=primary_label,
+        secondary_label=secondary_label,
         tolerance_label="tolerance",
         x_label="iteration",
     )

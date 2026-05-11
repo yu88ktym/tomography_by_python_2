@@ -7,6 +7,7 @@ from seismic_tomography.domain.earth_model.earth_model import (
     GriddedDiscontinuity,
     LayerVelocityAdjustments,
 )
+from seismic_tomography.domain.earth_model.velocity_models import PiecewiseConstantLayeredVelocityModel
 
 
 def test_depth_profile_model_returns_interpolated_velocity_and_gradient() -> None:
@@ -150,3 +151,28 @@ def test_batch_queries_return_vectorized_velocities_gradients_and_layer_indices(
         ),
     )
     np.testing.assert_array_equal(layer_indices, np.array([0, 1], dtype=np.int64))
+
+
+def test_piecewise_constant_layered_velocity_model_keeps_sharp_velocity_jump() -> None:
+    model = PiecewiseConstantLayeredVelocityModel(
+        depth_tops=np.array([0.0, 5.0], dtype=np.float64),
+        depth_bottoms=np.array([5.0, 120.0], dtype=np.float64),
+        p_velocities=np.array([1.0, 4.0], dtype=np.float64),
+        s_velocities=np.array([1.0, 4.0], dtype=np.float64),
+    )
+
+    velocities = model.velocities_at(
+        np.array(
+            [
+                [0.0, 0.0, 4.999],
+                [0.0, 0.0, 5.0],
+                [0.0, 0.0, 5.001],
+            ],
+            dtype=np.float64,
+        ),
+        "P",
+    )
+    gradients = model.gradients_at(np.array([[0.0, 0.0, 5.0]], dtype=np.float64), "P")
+
+    np.testing.assert_allclose(velocities, np.array([1.0, 4.0, 4.0]))
+    np.testing.assert_allclose(gradients, np.zeros((1, 3), dtype=np.float64))

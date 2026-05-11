@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 
-from seismic_tomography.domain.earth_model.earth_model import EarthModel
+from seismic_tomography.domain.earth_model.earth_model import EarthModel, FixedDepthDiscontinuity
+from seismic_tomography.domain.earth_model.velocity_models import PiecewiseConstantLayeredVelocityModel
 from seismic_tomography.domain.ray_path import RayPath
 
 
@@ -134,3 +135,35 @@ def test_cal_travel_time_matches_linear_depth_velocity_closed_form_for_various_a
         errors.append(actual - expected)
 
     np.testing.assert_allclose(errors, np.zeros(len(errors)), atol=1.0e-12, rtol=0.0)
+
+
+def test_cal_travel_time_uses_one_sided_velocities_at_discontinuity_vertices() -> None:
+    earth_model = EarthModel(
+        velocity_model=PiecewiseConstantLayeredVelocityModel(
+            depth_tops=np.array([0.0, 5.0], dtype=np.float64),
+            depth_bottoms=np.array([5.0, 120.0], dtype=np.float64),
+            p_velocities=np.array([1.0, 4.0], dtype=np.float64),
+            s_velocities=np.array([1.0, 4.0], dtype=np.float64),
+        ),
+        discontinuities=(FixedDepthDiscontinuity(name="discon1", depth=5.0),),
+    )
+    crossing_distance = 1.1161219459869858
+    ray_path = RayPath(
+        phase="P",
+        receiver=np.array([0.0, 0.0, 0.0]),
+        source=np.array([10.0, 0.0, 10.0]),
+        discontinuity_cross_index=np.array([1], dtype=np.int64),
+        ray_path=np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [crossing_distance, 0.0, 5.0],
+                [10.0, 0.0, 10.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+
+    travel_time = ray_path.cal_travel_time(earth_model)
+    expected = np.sqrt(crossing_distance**2 + 25.0) + np.sqrt((10.0 - crossing_distance) ** 2 + 25.0) / 4.0
+
+    assert travel_time == pytest.approx(expected, rel=0.0, abs=1.0e-9)

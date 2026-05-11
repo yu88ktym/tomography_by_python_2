@@ -96,6 +96,7 @@
         "update_scale_start",
         "update_scale_end",
         "convergence_tolerance",
+        "ray_tracing_convergence_mode",
         "initial_turning_depth_ratio",
         "max_point_count",
         "pseudo_bending_epsilon",
@@ -106,6 +107,10 @@
         "update_scale_start": {"type": "number", "exclusiveMinimum": 0},
         "update_scale_end": {"type": "number", "exclusiveMinimum": 0},
         "convergence_tolerance": {"type": "number", "exclusiveMinimum": 0},
+        "ray_tracing_convergence_mode": {
+          "type": "string",
+          "enum": ["observed_residual_delta", "theoretical_travel_time_delta"]
+        },
         "initial_turning_depth_ratio": {"type": "number", "minimum": 0, "maximum": 1},
         "max_point_count": {"type": "integer", "minimum": 4},
         "pseudo_bending_epsilon": {"type": "number", "exclusiveMinimum": 0},

@@ -43,6 +43,8 @@ def test_run_case_inserts_and_keeps_fixed_boundary_points() -> None:
     np.testing.assert_allclose(final_points, fixed_points)
     assert np.max(result.final_ray_path.ray_path[:, 2]) < 100.0
     assert len(result.diagnostics) >= 1
+    assert result.discontinuity_angle_report_lines[0] == "boundary-angle history [deg]"
+    assert any("inc=" in line and "refr=" in line and "refl=" in line for line in result.discontinuity_angle_report_lines[1:])
 
 
 def test_create_case_figure_renders_without_gui() -> None:

@@ -13,6 +13,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
+from experiments.shared.discontinuity_angle_report import build_discontinuity_angle_report_lines
 from experiments.shared.ray_tracing_case import RayTracingCase, load_ray_tracing_case
 from seismic_tomography.domain.earth_model.earth_model import EarthModel
 from seismic_tomography.experiments.viewer_layout import (
@@ -28,6 +29,7 @@ from seismic_tomography.domain.ray_tracing.ray_tracing_factory import (
     PseudoBendingAndSnellRayTracingFactory,
     PseudoBendingIterationDiagnostic,
 )
+from seismic_tomography.settings import THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE
 
 DEFAULT_CASE_JSON_PATH = Path(__file__).with_name("cases") / "two_layer_single_boundary.json"
 
@@ -40,6 +42,8 @@ class FixedBoundaryCaseResult:
     fixed_boundary_ray_path: RayPath
     final_ray_path: RayPath
     diagnostics: tuple[PseudoBendingIterationDiagnostic, ...]
+    final_objective_residual: float
+    discontinuity_angle_report_lines: tuple[str, ...]
 
 
 def copy_ray_path(ray_path: RayPath) -> RayPath:
@@ -52,6 +56,22 @@ def copy_ray_path(ray_path: RayPath) -> RayPath:
         else ray_path.discontinuity_cross_index.copy(),
         ray_path=ray_path.ray_path.copy(),
         travel_time=ray_path.travel_time,
+    )
+
+
+def _convergence_plot_labels(convergence_mode: str) -> tuple[str, str, str, str]:
+    if convergence_mode == THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE:
+        return (
+            "travel-time delta / tolerance",
+            "theoretical travel-time history",
+            "travel-time delta",
+            "theoretical travel time",
+        )
+    return (
+        "RMS delta / tolerance",
+        "RMS residual history",
+        "residual delta",
+        "residual",
     )
 
 
@@ -77,6 +97,15 @@ def run_case(case_json_path: Path = DEFAULT_CASE_JSON_PATH) -> FixedBoundaryCase
         )
     )
     final_ray_path.cal_travel_time(earth_model)
+    final_objective_residual = factory._travel_time_rms_residual(
+        final_ray_path,
+        observed_travel_time=case.observed_travel_time,
+    )
+    discontinuity_angle_report_lines = build_discontinuity_angle_report_lines(
+        discontinuities=case.discontinuities,
+        fixed_boundary_ray_path=fixed_boundary_ray_path,
+        diagnostics=diagnostics,
+    )
     return FixedBoundaryCaseResult(
         case=case,
         earth_model=earth_model,
@@ -84,11 +113,13 @@ def run_case(case_json_path: Path = DEFAULT_CASE_JSON_PATH) -> FixedBoundaryCase
         fixed_boundary_ray_path=fixed_boundary_ray_path,
         final_ray_path=final_ray_path,
         diagnostics=diagnostics,
+        final_objective_residual=final_objective_residual,
+        discontinuity_angle_report_lines=discontinuity_angle_report_lines,
     )
 
 
 def create_case_figure(result: FixedBoundaryCaseResult):
-    figure, layout = create_standard_experiment_figure()
+    figure, layout = create_standard_experiment_figure(figsize=(16.4, 9.4))
     axis = layout.main_axis
     info_axis = layout.info_axis
 
@@ -199,36 +230,47 @@ def create_case_figure(result: FixedBoundaryCaseResult):
 
     last_diagnostic = result.diagnostics[-1] if result.diagnostics else None
     crossing_count = 0 if result.final_ray_path.discontinuity_cross_index is None else result.final_ray_path.M
+    primary_title, secondary_title, primary_label, secondary_label = _convergence_plot_labels(
+        result.case.solver.ray_tracing_convergence_mode,
+    )
     info_axis.axis("off")
     info_axis.text(
         0.0,
         1.0,
         "\n".join(
             [
-                f"case_id: {result.case.case_id}",
+                "case_id:",
+                f"  {result.case.case_id}",
                 f"phase: {result.case.phase}",
                 f"crossing_count: {crossing_count}",
                 f"path_points: {result.final_ray_path.N}",
                 f"travel_time: {result.final_ray_path.travel_time:.6f} s",
+                f"observed_tt: {result.case.observed_travel_time:.6f} s",
+                f"objective_residual: {result.final_objective_residual:.6f}",
                 f"iterations: {len(result.diagnostics)}",
-                f"last_residual: {np.nan if last_diagnostic is None else last_diagnostic.residual:.6f}",
-                f"last_delta: {np.nan if last_diagnostic is None else last_diagnostic.residual_delta:.6f}",
+                "convergence_mode:",
+                f"  {result.case.solver.ray_tracing_convergence_mode}",
+                f"last_metric: {np.nan if last_diagnostic is None else last_diagnostic.residual:.6f}",
+                f"last_metric_delta: {np.nan if last_diagnostic is None else last_diagnostic.residual_delta:.6f}",
                 f"converged: {False if last_diagnostic is None else last_diagnostic.converged}",
+                "",
+                *result.discontinuity_angle_report_lines,
             ]
         ),
         va="top",
         ha="left",
         family="monospace",
+        fontsize=8.3,
     )
 
     plot_convergence_history(
         layout.primary_metric_axis,
         layout.secondary_metric_axis,
         result.diagnostics,
-        primary_title="RMS delta / tolerance",
-        secondary_title="RMS residual history",
-        primary_label="residual delta",
-        secondary_label="residual",
+        primary_title=primary_title,
+        secondary_title=secondary_title,
+        primary_label=primary_label,
+        secondary_label=secondary_label,
         tolerance_label="tolerance",
         x_label="iteration",
     )

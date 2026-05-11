@@ -26,10 +26,32 @@
 - `src/seismic_tomography/experiments`: current の既存 viewer と最小実験
 - `experiments/shared`: top-level experiments の共通部品
 - `experiments/test_step1`: step1 用 case set
-- `experiments/test_step2`: step2-a の current preview と step2-b skeleton
-- `experiments/test_step3` 以降: これから埋めていく skeleton
+- `experiments/test_step2`: step2-a / step2-b の current runnable
+- `experiments/test_step3`: step3-a の current runnable
+- `experiments/test_step4`: step4 preview の skeleton
 
-## 3. ディレクトリ構成
+## 3. 現在の進捗サマリ
+
+top-level `experiments/` の現在位置を step ごとにまとめると次の通りです。
+
+| step | status | 現在見える実装面 | 主な確認入口 |
+| --- | --- | --- | --- |
+| step1-base | 受け皿のみ | top-level 移行先の placeholder | `experiments/test_step1/base_pseudo_bending/run_case_visualizer.py` |
+| step1-a | 実装済み | 不連続面交点を固定した反復 | `experiments/test_step1/a_fixed_boundary/run_case_visualizer.py` |
+| step1-b | 実装済み | Snell 則による境界点更新、角度表示、suite 比較 | `experiments/test_step1/b_snell/run_case_visualizer.py` |
+| step2-a | 実装済み | direct / turning / headwave の初期波線群 preview | `experiments/test_step2/template_preview/initial_ray_family_visualizer.py` |
+| step2-b | 実装済み | 候補波線の追跡と選択比較 | `experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py` |
+| step3-a | 実装済み | control row を rule に正規化し accept / skip を preview | `experiments/test_step3/control_preview/control_preview_visualizer.py` |
+| step3-b | 未着手 | control factory と採否説明 presenter の統合 | 今後追加 |
+| step4 | 骨格のみ | real data sampling preview の雛形 | `experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py` |
+
+見方:
+
+- 実装済み: current repository で runnable entrypoint と対応 case がそろっている
+- 受け皿のみ: ディレクトリと入口はあるが、中身は placeholder 段階
+- 骨格のみ: レイアウト確認用の preview だけがあり、実データ処理は未実装
+
+## 4. ディレクトリ構成
 
 ```text
 src/seismic_tomography/experiments/
@@ -70,7 +92,7 @@ experiments/
       real_data_sampling_visualizer.py
 ```
 
-## 4. current の実験系 package の役割
+## 5. current の実験系 package の役割
 
 | path | current の役割 | 備考 |
 | --- | --- | --- |
@@ -82,18 +104,29 @@ experiments/
 | [experiments/test_step1/a_fixed_boundary/run_case_suite.py](../experiments/test_step1/a_fixed_boundary/run_case_suite.py) | step1-a の case 一括実行 | current runnable |
 | [experiments/test_step1/base_pseudo_bending](../experiments/test_step1/base_pseudo_bending) | step1-base の移行先 | placeholder |
 | [experiments/test_step1/b_snell](../experiments/test_step1/b_snell) | step1-b の Snell 境界更新ケース | current runnable |
-| [experiments/test_step2](../experiments/test_step2) | initial ray family の verification 先 | step2-a current runnable / step2-b skeleton |
-| [experiments/test_step3](../experiments/test_step3) | Excel control preview の verification 先 | runnable skeleton |
+| [experiments/test_step2](../experiments/test_step2) | initial ray family の verification 先 | step2-a / step2-b current runnable |
+| [experiments/test_step3](../experiments/test_step3) | Excel control preview の verification 先 | step3-a current runnable |
 | [experiments/test_step4](../experiments/test_step4) | real data sampling preview の verification 先 | runnable skeleton |
 
-## 5. visualizer の標準ひな形
+## 6. visualizer の標準ひな形
 
 current の visualizer は、step ごとの比較がしやすいように次のレイアウトへ揃えます。
 
 - 左: 点・線・速度プロファイルの凡例
 - 中央: 波線経路の主図と速度プロファイル
 - 右: case_id、走時、残差、収束状態などの文字情報
-- 下段: RMS 更新量、打ち切り誤差、RMS 残差の収束確認グラフ
+- 下段: 収束指標の更新量、打ち切り誤差、収束指標または objective residual の履歴グラフ
+
+top-level `experiments/` の ray tracing 系 visualizer では、solver の打切り条件を
+`theoretical_travel_time_delta` に固定しています。
+そのため下段グラフのうち「収束履歴」は理論走時ベースになり、observed travel time がある case でも
+最終比較は別途 objective residual として右側情報欄や suite summary に表示します。
+この mode では `final_residual` は収束判定に対応する量としては定義しないため、visualizer では
+`unknown (theoretical mode)` と表示し、比較用の数値は `objective_residual` として別行で表示します。
+
+step1 以降の top-level ray tracing case では、層境界を benchmark 用の鋭い不連続として扱います。
+右側情報欄の `fixed_tt` / `final_tt` / `travel_time` は、境界点を含む RayPath に対して
+不連続面の上下を one-sided に読み分ける同一の走時計算で評価した値です。
 
 現在このひな形に沿っている runnable program は次の 7 つです。
 
@@ -115,7 +148,7 @@ current の visualizer は、step ごとの比較がしやすいように次の�
 cd /home/yu88_/tomography_by_python && uv run python src/seismic_tomography/experiments/domain_layer/pseudo_bending_visualizer.py --no-show --save-path output/pseudo_bending_visualizer.png
 ```
 
-## 6. 実行可能プログラム一覧
+## 7. 実行可能プログラム一覧
 
 この節では、実行入口だけを列挙します。
 共有 module や helper はここには含めません。
@@ -129,7 +162,7 @@ cd /home/yu88_/tomography_by_python && uv run python path/to/file.py
 `-m` 形式では Python module 名を dotted path で渡すため、末尾は `.py` になりません。
 current の runnable program は、直感的に追いやすいように直接 `.py` 実行の形へ揃えます。
 
-### 6.1 current step1 runnable programs
+### 7.1 current step1 runnable programs
 
 #### step1-base / current reference
 
@@ -164,6 +197,8 @@ current の runnable program は、直感的に追いやすいように直接 `.
 3. [experiments/test_step1/a_fixed_boundary/run_case_visualizer.py](../experiments/test_step1/a_fixed_boundary/run_case_visualizer.py)
 
    役割: step1-a として、不連続面交点を不動点にしたケースを 1 件可視化します。
+   top-level experiments では `solver.ray_tracing_convergence_mode=theoretical_travel_time_delta` を既定にし、
+   打切りは理論走時更新量、最終比較は objective residual で確認します。
 
    実行コマンド:
 
@@ -192,6 +227,7 @@ current の runnable program は、直感的に追いやすいように直接 `.
 5. [experiments/test_step1/b_snell/run_case_visualizer.py](../experiments/test_step1/b_snell/run_case_visualizer.py)
 
    役割: step1-b として、直達 1 境界ケースで Snell 更新前後の boundary point 移動を可視化します。
+   observed travel time は fixed boundary との比較用に保持しつつ、収束判定は理論走時更新量で固定しています。
 
    実行コマンド:
 
@@ -215,10 +251,10 @@ current の runnable program は、直感的に追いやすいように直接 `.
    cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/b_snell/run_case_suite.py
    ```
 
-### 6.2 step2 以降の entrypoint
+### 7.2 step2 以降の entrypoint
 
 以下は step2 以降の current entrypoint です。
-step2-a は case JSON と domain の template factory を使う current runnable で、step2-b 以降は標準ひな形の runnable skeleton です。
+step2-a は case JSON と domain の template factory を使う current runnable で、step2-b は candidate trace と selection を比較できる current runnable です。step3-a も current runnable になっており、step4 は標準ひな形の runnable skeleton です。
 
 1. [experiments/test_step1/base_pseudo_bending/run_case_visualizer.py](../experiments/test_step1/base_pseudo_bending/run_case_visualizer.py)
 
@@ -242,7 +278,7 @@ step2-a は case JSON と domain の template factory を使う current runnable
 
 3. [experiments/test_step2/template_preview/initial_ray_family_visualizer.py](../experiments/test_step2/template_preview/initial_ray_family_visualizer.py)
 
-   役割: step2-a として、case JSON の template_rules から direct / turning / headwave の initial ray family を生成して geometry preview を確認します。
+   役割: step2-a として、case JSON の template_rules から `P direct` と Conrad / Moho へ順に深く潜る initial ray family を生成して geometry preview を確認します。
 
    実行コマンド:
 
@@ -258,7 +294,9 @@ step2-a は case JSON と domain の template factory を使う current runnable
 
 4. [experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py](../experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py)
 
-   役割: candidate ごとの収束と選択を可視化する runnable skeleton です。
+   役割: step2-b として、InitialRayFamilyBuilder と InitialRayCandidateSelectionService を使い、candidate ごとの収束と選択を比較可視化します。
+   標準ケースでは Conrad 15 km / Moho 35 km の成層モデルを使い、`P direct`、`P via Conrad`、`P via Moho` を比較します。
+   top-level experiments では打切りを理論走時更新量で揃え、candidate の選択理由そのものは observed residual で比較します。
 
    実行コマンド:
 
@@ -266,9 +304,15 @@ step2-a は case JSON と domain の template factory を使う current runnable
    cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py
    ```
 
+   既定ケースを保存だけしたい場合:
+
+   ```bash
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py --no-show --save-path output/step2_b_trace_candidates.png
+   ```
+
 5. [experiments/test_step3/control_preview/control_preview_visualizer.py](../experiments/test_step3/control_preview/control_preview_visualizer.py)
 
-   役割: Excel control の preview と rule summary を確認する runnable skeleton です。
+   役割: step3-a として、control row を domain rule に正規化し、accept / skip 理由を preview する current runnable です。
 
    実行コマンド:
 
@@ -299,6 +343,9 @@ top-level experiments では、program ごとにコード側へ値を埋め込�
 - `phase`
 - `observed_travel_time`
 - `solver`
+
+`solver` には `ray_tracing_convergence_mode` も含まれます。
+top-level experiments の同梱 case JSON は、比較条件を一定にするため `theoretical_travel_time_delta` を明示しています。
 
 したがって、step1-a のケースでは「震源位置、観測点位置、速度モデル、不連続面の本数と深さ」を JSON 側で切り替えられます。
 

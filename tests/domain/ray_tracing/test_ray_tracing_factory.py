@@ -4,6 +4,7 @@ import pytest
 from seismic_tomography.domain.earth_model.earth_model import EarthModel, FixedDepthDiscontinuity
 from seismic_tomography.domain.ray_path import RayPath
 from seismic_tomography.domain.ray_tracing.ray_tracing_factory import PseudoBendingAndSnellRayTracingFactory
+from seismic_tomography.settings import THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE
 
 
 def _scalar_pseudo_bending_step(
@@ -290,11 +291,21 @@ def test_snell_law_moves_boundary_point_along_surface_toward_local_travel_time_m
 
     def local_segment_time(horizontal_coordinate: float) -> float:
         candidate = np.array([horizontal_coordinate, 0.0, 35.0], dtype=np.float64)
-        velocity_above, velocity_below = earth_model.velocity_across_discontinuity("moho", candidate, phase="P")
-        return float(
-            np.linalg.norm(candidate - ray_path.receiver) / velocity_above
-            + np.linalg.norm(ray_path.source - candidate) / velocity_below
+        local_ray_path = RayPath(
+            phase="P",
+            receiver=ray_path.receiver.copy(),
+            source=ray_path.source.copy(),
+            discontinuity_cross_index=np.array([1], dtype=np.int64),
+            ray_path=np.array(
+                [
+                    ray_path.receiver,
+                    candidate,
+                    ray_path.source,
+                ],
+                dtype=np.float64,
+            ),
         )
+        return local_ray_path.cal_travel_time(earth_model)
 
     sample_coordinates = np.linspace(ray_path.receiver[0], ray_path.source[0], 4001, dtype=np.float64)
     expected_coordinate = float(sample_coordinates[np.argmin([local_segment_time(value) for value in sample_coordinates])])
@@ -338,10 +349,10 @@ def test_should_add_middle_points_on_even_iterations_after_first() -> None:
         ),
     )
 
-    assert factory._should_add_middle_points(ray_path, iteration_number=1, residual=1.0e-2) is False
-    assert factory._should_add_middle_points(ray_path, iteration_number=2, residual=1.0e-2) is True
-    assert factory._should_add_middle_points(ray_path, iteration_number=3, residual=1.0e-2) is False
-    assert factory._should_add_middle_points(ray_path, iteration_number=2, residual=5.0e-7) is False
+    assert factory._should_add_middle_points(ray_path, iteration_number=1, convergence_metric=1.0e-2, convergence_metric_delta=np.inf) is False
+    assert factory._should_add_middle_points(ray_path, iteration_number=2, convergence_metric=1.0e-2, convergence_metric_delta=1.0e-2) is True
+    assert factory._should_add_middle_points(ray_path, iteration_number=3, convergence_metric=1.0e-2, convergence_metric_delta=1.0e-2) is False
+    assert factory._should_add_middle_points(ray_path, iteration_number=2, convergence_metric=5.0e-7, convergence_metric_delta=5.0e-7) is False
 
 
 def test_relative_residual_delta_uses_previous_residual_ratio() -> None:
@@ -429,8 +440,16 @@ def test_iterate_ray_path_converges_from_travel_time_rms_when_observed_time_is_p
 
     monkeypatch.setattr(factory, "_snell_law", lambda _: None)
     monkeypatch.setattr(factory, "_pseudo_bending", lambda _ray_path, iteration_index=0: 0.0)
-    monkeypatch.setattr(factory, "_travel_time_rms_residual", lambda ray_path, observed_travel_time: next(rms_values))
-    monkeypatch.setattr(factory, "_should_add_middle_points", lambda _ray_path, iteration_number, residual: False)
+    def fake_evaluate_iteration_metrics(ray_path, observed_travel_time):
+        residual = next(rms_values)
+        return (residual, 8.0, residual)
+
+    monkeypatch.setattr(factory, "_evaluate_iteration_metrics", fake_evaluate_iteration_metrics)
+    monkeypatch.setattr(
+        factory,
+        "_should_add_middle_points",
+        lambda _ray_path, iteration_number, convergence_metric, convergence_metric_delta: False,
+    )
 
     diagnostics = factory.iterate_ray_path(ray_path, observed_travel_time=12.5)
 
@@ -439,6 +458,86 @@ def test_iterate_ray_path_converges_from_travel_time_rms_when_observed_time_is_p
     assert diagnostics[0].residual_delta == np.inf
     assert diagnostics[1].converged is True
     assert diagnostics[1].residual_delta == pytest.approx(5.0e-7)
+
+
+def test_iterate_ray_path_converges_from_theoretical_travel_time_delta_without_observed_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 100.0, 200.0],
+        p_velocities=[6.0, 7.0, 8.0],
+        s_velocities=[3.5, 4.0, 4.5],
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(
+        earth_model=earth_model,
+        max_iterations=3,
+        convergence_tolerance=1.0e-6,
+        ray_tracing_convergence_mode=THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE,
+    )
+    ray_path = RayPath(
+        phase="P",
+        receiver=np.array([10.0, 20.0, 0.0]),
+        source=np.array([12.0, 21.0, 240.0]),
+        ray_path=np.array(
+            [
+                [10.0, 20.0, 0.0],
+                [10.0, 20.0, 280.0],
+                [12.0, 21.0, 280.0],
+                [12.0, 21.0, 240.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+
+    travel_times = iter((8.0, 8.0 + 5.0e-7))
+
+    monkeypatch.setattr(factory, "_snell_law", lambda _: None)
+    monkeypatch.setattr(factory, "_pseudo_bending", lambda _ray_path, iteration_index=0: 0.0)
+    def fake_evaluate_iteration_metrics(ray_path, observed_travel_time):
+        travel_time = next(travel_times)
+        return (travel_time, travel_time, np.nan)
+
+    monkeypatch.setattr(factory, "_evaluate_iteration_metrics", fake_evaluate_iteration_metrics)
+    monkeypatch.setattr(
+        factory,
+        "_should_add_middle_points",
+        lambda _ray_path, iteration_number, convergence_metric, convergence_metric_delta: False,
+    )
+
+    diagnostics = factory.iterate_ray_path(ray_path, observed_travel_time=None)
+
+    assert len(diagnostics) == 2
+    assert diagnostics[0].converged is False
+    assert diagnostics[0].residual == pytest.approx(8.0)
+    assert diagnostics[0].objective_residual != diagnostics[0].objective_residual
+    assert diagnostics[1].converged is True
+    assert diagnostics[1].residual_delta == pytest.approx(5.0e-7)
+
+
+def test_create_ray_from_seed_allows_missing_observed_time_in_theoretical_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 100.0],
+        p_velocities=[6.0, 8.0],
+        s_velocities=[3.5, 4.5],
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(
+        earth_model=earth_model,
+        max_iterations=1,
+        ray_tracing_convergence_mode=THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE,
+    )
+    ray_path = RayPath.from_endpoints(
+        source=np.array([12.0, 0.0, 100.0]),
+        receiver=np.array([0.0, 0.0, 0.0]),
+        phase="P",
+    )
+
+    monkeypatch.setattr(factory, "_add_discontinuities_cross_point", lambda _ray_path: None)
+    monkeypatch.setattr(factory, "iterate_ray_path", lambda _ray_path, observed_travel_time=None: [])
+
+    final_ray_path, diagnostics = factory.create_ray_from_seed(ray_path, observed_travel_time=None)
+
+    assert diagnostics == ()
+    np.testing.assert_allclose(final_ray_path.ray_path, ray_path.ray_path)
 
 
 def test_pseudo_bending_ignores_non_finite_candidate_updates(monkeypatch: pytest.MonkeyPatch) -> None:

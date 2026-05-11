@@ -504,6 +504,7 @@ step1 は 1 回で完成させるのではなく、次の順序で進めます�
 2. EarthModel から不連続面の本数と深さを安定して取得できる状態を固定する
 3. step1-a として、不連続面との交点を RayPath に挿入し、その点を不動点として pseudo-bending のみで収束するか確認する
 4. step1-b として、Snell 則により境界点を surface 上で更新し、波線全体が収束するか確認する
+5. step1-c として、観測走時あり/なしの両方で使えるように打切り条件を分離し、settings から切り替え可能にする
 
 ### 8.2 step1-a: 不連続面交点を不動点として導入する
 
@@ -513,9 +514,9 @@ step1-a の目的は、Snell 則を入れる前に、境界交点の挿入だけ
 2. segment と discontinuity surface の交差を検出し、RayPath に boundary vertex を挿入する
 3. boundary vertex を `discontinuity_cross_index` に登録し、pseudo-bending では動かさない
 4. boundary vertex 以外の interior point にのみ pseudo-bending を適用する
-5. 観測走時との差から residual を評価する
+5. 観測走時があれば objective residual を評価し、後段の比較指標として保持する
 6. 必要なら偶数 iteration で中点を追加し、境界近傍の分割を増やす
-7. residual 更新量が閾値以下になるまで反復する
+7. 選択された収束指標の更新量が閾値以下になるまで反復する
 
 ### 8.3 step1-b: Snell 則を導入する
 
@@ -534,7 +535,7 @@ sequenceDiagram
     EM-->>RF: boundary depth list
     RF->>RP: insert boundary vertices
 
-    loop until RMS delta is small
+    loop until selected convergence metric delta is small
         RF->>EM: velocity_above_discontinuity()<br/>velocity_below_discontinuity()
         EM-->>RF: upper and lower velocity
         RF->>RP: update boundary vertex<br/>by Snell constraint
@@ -542,14 +543,28 @@ sequenceDiagram
         EM-->>RF: local field
         RF->>RP: update interior points<br/>by pseudo-bending
         RF->>RP: cal_travel_time(earth_model)
-        RF->>RF: evaluate RMS<br/>add midpoints if needed
+        RF->>RF: evaluate objective residual<br/>and convergence metric<br/>add midpoints if needed
     end
 
     RF-->>Exp: iteration diagnostics
     Exp-->>Dev: figure with path and RMS history
 ```
 
-### 8.4 step1 の検証セット
+### 8.4 step1-c: 打切り条件を mode 切替にする
+
+step1-c の目的は、観測走時が不明なケースでも solver を使えるようにしつつ、
+観測走時があるケースでも打切り条件を settings から切り替えられるようにすることです。
+
+- mode① `observed_residual_delta`
+    収束判定に `|T_theory - T_obs|` の更新量を使う mode です。従来挙動を維持したい場合はこちらを使います。
+- mode② `theoretical_travel_time_delta`
+    収束判定に理論走時 `T_theory` 自体の更新量を使う mode です。観測走時が未指定でも波線追跡を回せます。
+
+現在の current 実装では、application settings と CLI から両 mode を切り替えられます。
+一方で top-level `experiments/` は比較を安定させるため、mode② `theoretical_travel_time_delta` で固定します。
+このときも observed travel time は case JSON に残し、図と suite の最終比較には objective residual を使います。
+
+### 8.5 step1 の検証セット
 
 step1 は top-level experiments/test_step1 を使って確認します。
 
@@ -558,6 +573,7 @@ step1 は top-level experiments/test_step1 を使って確認します。
 | step1-base | experiments/test_step1/base_pseudo_bending/ | source、receiver、velocity_model.layers、solver | pseudo-bending 単体の更新挙動と RMS 履歴 |
 | step1-a | experiments/test_step1/a_fixed_boundary/ | source、receiver、velocity_model.layers、discontinuities | 実装済み。boundary vertex が正しく挿入され、不動点として保持されるか |
 | step1-b | experiments/test_step1/b_snell/ | source、receiver、velocity_model.layers、discontinuities、phase | 実装済み。Snell 前後で境界点がどう動き、fixed boundary case より residual が改善するか |
+| step1-c | experiments/test_step1/a_fixed_boundary/, experiments/test_step1/b_snell/ | solver.ray_tracing_convergence_mode、observed_travel_time | 実装済み。打切り条件と最終比較指標が分離され、観測走時なしの tracing も可能か |
 
 ## 9. step2 から step4 の理想ロードマップ
 
@@ -566,8 +582,36 @@ step1 は top-level experiments/test_step1 を使って確認します。
 #### 目的
 
 - 1 本の初期波線に依存しない tracing にする
-- 直達候補、turning 候補、headwave 候補などを独立に収束させる
-- 候補ごとの RMS と最終 path を比較可能にする
+- 直達候補と、より深い層へ順に潜る候補を独立に収束させる
+- 候補ごとの objective residual と最終 path を比較可能にする
+
+#### 初期波線の定義
+
+step2 以降の標準 candidate family は、観測点と震源の 1 組に対して次の順で定義します。
+
+1. `P direct` / `S direct`
+    受振点から震源へ一直線に結ぶ seed です。途中で不連続面を横切るなら、その交点を B 型点として seed に含めます。
+2. `via` 候補 1 本目
+    震源の 1 層下に対応する不連続面の下の層へ一度潜ってから、受振点へ戻る seed です。
+3. `via` 候補 2 本目以降
+    さらに 1 層下、さらに 1 層下、という順で、存在する不連続面の数だけ deeper-layer seed を追加します。
+4. reflection 条件がある場合
+    地表反射や特定不連続面反射の条件があるなら、その反射点を経由したあとで上の 1-3 を組み立てます。
+
+現在の top-level experiments では、15 km の Conrad 面と 35 km の Moho 面を持つ標準成層モデルを使います。
+この場合、震源が上部地殻にある case では `P direct`、`P via Conrad`、`P via Moho` の 3 候補を比較します。
+
+#### 相名の簡潔規則
+
+今後の domain では、相名は地震学で一般的な短い表記にそろえます。
+
+- 反射や変換がない基本位相: `P`, `S`
+- Moho で 1 回反射: `PmP`, `SmS`
+- 地表と Moho を 2 回往復する反射: `PmPmP` または必要なら `PpPmP`
+- 地表での反射や変換を伴う相: `pP`, `sP`, `pS` など
+- プレート境界や未確定境界の反射: `PcP`, `PiP`, `PxP`
+
+current の step2 visualizer では seed family を区別するため、基本位相に短い説明を添えた `P direct`、`P via Conrad`、`P via Moho` を表示名として使います。
 
 #### 推奨責務分割
 
@@ -585,7 +629,7 @@ step1 は top-level experiments/test_step1 を使って確認します。
 | セット | 実装対象 | 検証セット | case JSON で切り替える主項目 | 合格条件 |
 | --- | --- | --- | --- | --- |
 | step2-a | InitialRayGenerationRule、InitialRayTemplateFactory | experiments/test_step2/template_preview/ | source、receiver、velocity_model.layers、discontinuities、template_rules | 初版実装済み。候補群の geometry が case JSON から意図どおりに生成される |
-| step2-b | InitialRayFamilyBuilder、InitialRayCandidateSelectionService | experiments/test_step2/trace_candidates/ | source、receiver、velocity_model.layers、discontinuities、template_rules、solver | 全候補の収束結果と選択理由を比較できる |
+| step2-b | InitialRayFamilyBuilder、InitialRayCandidateSelectionService | experiments/test_step2/trace_candidates/ | source、receiver、velocity_model.layers、discontinuities、template_rules、solver | 初版実装済み。全候補の収束結果と選択理由を比較できる |
 
 #### step2 の sequence
 
@@ -593,15 +637,15 @@ step1 は top-level experiments/test_step1 を使って確認します。
 sequenceDiagram
     actor Dev as Developer<br/>step2 verification
     participant TF as InitialRayTemplateFactory<br/>current step2-a
-    participant Builder as InitialRayFamilyBuilder<br/>planned
+    participant Builder as InitialRayFamilyBuilder<br/>current step2-b
     participant Solver as PseudoBendingAndSnellRayTracingFactory<br/>solver
-    participant Viz as experiments/test_step2/trace_candidates<br/>planned
+    participant Viz as experiments/test_step2/trace_candidates<br/>current step2-b
 
     Dev->>TF: generate templates<br/>for one source-receiver pair
     TF-->>Builder: template list
     Builder-->>Solver: RayPath seed list
     loop each seed independently
-        Solver-->>Viz: iteration diagnostics<br/>final RMS<br/>final path
+        Solver-->>Viz: iteration diagnostics<br/>final objective residual<br/>final path
     end
     Viz-->>Dev: all candidate comparison<br/>selected path highlight
 ```
@@ -609,8 +653,9 @@ sequenceDiagram
 #### step2 の確認工程
 
 - experiments/test_step2/template_preview で候補 geometry を確認する
-- experiments/test_step2/trace_candidates で全候補を独立に収束させ、最終 RMS を比較する
+- experiments/test_step2/trace_candidates で全候補を独立に収束させ、最終 objective residual を比較する
 - 選ばれなかった候補も図と CSV の両方で追跡できるようにする
+- 標準確認 case は Conrad 15 km / Moho 35 km の成層モデルに固定し、`P direct`、`P via Conrad`、`P via Moho` の意味が図だけで分かることを確認する
 
 ### 9.2 step3: Excel 情報から候補生成・打切り・収束・選択を制御する
 
@@ -633,7 +678,7 @@ sequenceDiagram
 
 | セット | 実装対象 | 検証セット | case JSON で切り替える主項目 | 合格条件 |
 | --- | --- | --- | --- | --- |
-| step3-a | InitialRayControlPort、ExcelInitialRayControlAdapter、InitialRayControlLoader | experiments/test_step3/control_preview/ | control_rows、source、receiver、velocity_model.layers、discontinuities | Excel の control 情報が rule へ正しく正規化される |
+| step3-a | InitialRayControlPort、ExcelInitialRayControlAdapter、InitialRayControlLoader | experiments/test_step3/control_preview/ | control_rows、source、receiver、velocity_model.layers、discontinuities | 初版実装済み。Excel row と同等の control_rows が domain control rule へ正しく正規化され、accept / skip 理由を preview できる |
 | step3-b | InitialRayControlFactory、CandidateSummaryPresenter | experiments/test_step3/control_preview/ | control_rows、template_rules、solver、selection_policy | 生成・打切り・選択の判断結果を説明できる |
 
 #### step3 の sequence
@@ -742,8 +787,8 @@ sequenceDiagram
 
 | step | 実装対象 | 検証セット | 合格条件 |
 | --- | --- | --- | --- |
-| step1 | direct wave + discontinuity + Snell | experiments/test_step1/base_pseudo_bending, a_fixed_boundary, b_snell | 境界点が正しく入り、RMS が改善する |
-| step2 | initial ray family | experiments/test_step2/template_preview, trace_candidates | 候補全体が見え、選択理由が説明できる |
+| step1 | direct wave + discontinuity + Snell + convergence mode split | experiments/test_step1/base_pseudo_bending, a_fixed_boundary, b_snell | 境界点が正しく入り、objective residual と収束指標の両方を説明できる |
+| step2 | initial ray family | experiments/test_step2/template_preview, trace_candidates | 候補全体が見え、objective residual による選択理由が説明できる |
 | step3 | Excel control | experiments/test_step3/control_preview | Excel 変更が候補生成へ反映される |
 | step4 | real data sampling | experiments/test_step4/sampling_preview | eqid join と phase 正規化が正しく、サンプル結果を説明できる |
 
@@ -751,8 +796,7 @@ sequenceDiagram
 
 current code を前提にすると、次の実装順が自然です。
 
-1. step2-a の initial ray family preview は初版実装済みなので、次は step2-b の candidate selection を追加し、候補ごとの収束比較を固定する
-2. その後に step3 で Excel 取り込みを infra / port 拡張として追加する
-3. 最後に step4 で real_data adapter と sampling workflow を追加する
+1. step1-c の打切り条件分離まで揃ったので、次は step3 で Excel 取り込みを infra / port 拡張として追加する
+2. その後に step4 で real_data adapter と sampling workflow を追加する
 
 この順序にしておくと、solver 本体の正しさを先に固定してから、候補生成や実データ入出力を積み上げられます。

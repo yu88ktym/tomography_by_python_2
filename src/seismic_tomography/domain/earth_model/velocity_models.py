@@ -84,6 +84,50 @@ class LayeredVelocityModel(VelocityModel):
 
 
 @dataclass(slots=True)
+class PiecewiseConstantLayeredVelocityModel(VelocityModel):
+    """層ごとに一定速度を持つ 1 次元速度モデルです."""
+
+    depth_tops: NDArray[np.float64]
+    depth_bottoms: NDArray[np.float64]
+    p_velocities: NDArray[np.float64]
+    s_velocities: NDArray[np.float64]
+
+    def __post_init__(self) -> None:
+        self.depth_tops = as_vector(self.depth_tops, "depth_tops")
+        self.depth_bottoms = as_vector(self.depth_bottoms, "depth_bottoms")
+        self.p_velocities = as_vector(self.p_velocities, "p_velocities")
+        self.s_velocities = as_vector(self.s_velocities, "s_velocities")
+
+        if self.depth_tops.shape != self.depth_bottoms.shape:
+            raise ValueError("depth_tops must have the same shape as depth_bottoms")
+        if self.p_velocities.shape != self.depth_tops.shape:
+            raise ValueError("p_velocities must have the same shape as depth_tops")
+        if self.s_velocities.shape != self.depth_tops.shape:
+            raise ValueError("s_velocities must have the same shape as depth_tops")
+        if np.any(self.depth_bottoms <= self.depth_tops):
+            raise ValueError("each layer must have positive thickness")
+        if np.any(self.p_velocities <= 0.0) or np.any(self.s_velocities <= 0.0):
+            raise ValueError("layer velocities must be positive")
+        if self.depth_tops.size > 1 and not np.allclose(self.depth_bottoms[:-1], self.depth_tops[1:]):
+            raise ValueError("piecewise-constant layers must be contiguous")
+
+    def velocities_at(self, points: PointSet3 | np.ndarray | list[list[float]], phase: str) -> NDArray[np.float64]:
+        queries = as_points3(points)
+        depths = queries[:, 2]
+        layer_indices = np.searchsorted(self.depth_bottoms, depths, side="right")
+        layer_indices = np.clip(layer_indices, 0, self.depth_bottoms.size - 1)
+        values = self._phase_values(phase)
+        return np.asarray(values[layer_indices], dtype=np.float64)
+
+    def gradients_at(self, points: PointSet3 | np.ndarray | list[list[float]], phase: str) -> NDArray[np.float64]:
+        queries = as_points3(points)
+        return np.zeros((queries.shape[0], 3), dtype=np.float64)
+
+    def _phase_values(self, phase: str) -> NDArray[np.float64]:
+        return self.p_velocities if normalize_phase(phase) == "P" else self.s_velocities
+
+
+@dataclass(slots=True)
 class GridVelocityModel(VelocityModel):
     """3 次元グリッド上で定義された速度場を表す速度モデルです."""
 

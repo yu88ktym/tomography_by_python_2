@@ -7,7 +7,18 @@
 
 - 直達波の初期 path に不連続面交点を 1 点挿入する
 - `_snell_law()` により、その交点が surface 上を移動することを確認する
-- fixed boundary case より residual が改善することを確認する
+- fixed boundary case より objective residual が改善することを確認する
+
+## 収束判定について
+
+top-level `experiments/` の step1-b case は、`solver.ray_tracing_convergence_mode` を
+`theoretical_travel_time_delta` に固定しています。
+
+- 打切り条件: 理論走時 `T_theory` の更新量
+- 比較指標: `|T_theory - T_obs|` の objective residual
+
+そのため、図の下段履歴は observed residual ではなく理論走時ベースで表示されます。
+一方で右側情報欄と suite summary の `final_residual` は、fixed boundary との比較ができるように objective residual を表示します。
 
 ## ファイル構成
 
@@ -16,7 +27,7 @@
 - `run_case_visualizer.py`
 	1 ケースを可視化し、fixed crossing と Snell crossing を比較します。
 - `run_case_suite.py`
-	`cases/` 配下を一括実行し、fixed residual / final residual / crossing shift を要約出力します。
+	`cases/` 配下を一括実行し、fixed residual / final objective residual / crossing shift を要約出力します。
 
 ## 実行コマンド
 

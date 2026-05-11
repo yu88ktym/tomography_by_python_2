@@ -33,7 +33,7 @@ def run_case_suite(case_directory: Path = DEFAULT_CASE_DIRECTORY) -> tuple[Fixed
                 case_id=result.case.case_id,
                 crossing_count=result.final_ray_path.M,
                 converged=False if last_diagnostic is None else last_diagnostic.converged,
-                final_residual=float("nan") if last_diagnostic is None else last_diagnostic.residual,
+                final_residual=result.final_objective_residual,
                 path_point_count=result.final_ray_path.N,
             )
         )

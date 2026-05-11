@@ -10,7 +10,12 @@ import numpy as np
 from numpy.typing import NDArray
 
 from seismic_tomography.domain.earth_model.earth_model import EarthModel, FixedDepthDiscontinuity
+from seismic_tomography.domain.earth_model.velocity_models import PiecewiseConstantLayeredVelocityModel
 from seismic_tomography.domain.ray_tracing.ray_tracing_factory import PseudoBendingAndSnellRayTracingFactory
+from seismic_tomography.settings import (
+    THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE,
+    normalize_ray_tracing_convergence_mode,
+)
 
 Point3 = NDArray[np.float64]
 
@@ -114,10 +119,18 @@ class SolverCaseSettings:
     update_scale_start: float = 1.2
     update_scale_end: float = 1.0
     convergence_tolerance: float = 5.0e-3
+    ray_tracing_convergence_mode: str = THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE
     initial_turning_depth_ratio: float = 0.6
     max_point_count: int = 256
     pseudo_bending_epsilon: float = 1.0e-12
     pseudo_bending_fixed_point_steps: int = 3
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "ray_tracing_convergence_mode",
+            normalize_ray_tracing_convergence_mode(self.ray_tracing_convergence_mode),
+        )
 
     def build_factory(self, earth_model: EarthModel) -> PseudoBendingAndSnellRayTracingFactory:
         return PseudoBendingAndSnellRayTracingFactory(
@@ -126,6 +139,7 @@ class SolverCaseSettings:
             update_scale_start=self.update_scale_start,
             update_scale_end=self.update_scale_end,
             convergence_tolerance=self.convergence_tolerance,
+            ray_tracing_convergence_mode=self.ray_tracing_convergence_mode,
             initial_turning_depth_ratio=self.initial_turning_depth_ratio,
             max_point_count=self.max_point_count,
             pseudo_bending_epsilon=self.pseudo_bending_epsilon,
@@ -143,6 +157,9 @@ class SolverCaseSettings:
             convergence_tolerance=_as_float(
                 raw.get("convergence_tolerance", cls.convergence_tolerance),
                 "solver.convergence_tolerance",
+            ),
+            ray_tracing_convergence_mode=normalize_ray_tracing_convergence_mode(
+                raw.get("ray_tracing_convergence_mode", cls.ray_tracing_convergence_mode)
             ),
             initial_turning_depth_ratio=_as_float(
                 raw.get("initial_turning_depth_ratio", cls.initial_turning_depth_ratio),
@@ -182,41 +199,16 @@ class RayTracingCase:
             raise ValueError("observed_travel_time must be positive")
 
     def build_earth_model(self) -> EarthModel:
-        depths, p_velocities, s_velocities = self._build_depth_profile_samples()
-        return EarthModel.from_depth_profile(
-            depths=depths,
-            p_velocities=p_velocities,
-            s_velocities=s_velocities,
+        self._validate_layer_sequence()
+        return EarthModel(
+            velocity_model=PiecewiseConstantLayeredVelocityModel(
+                depth_tops=np.asarray([layer.depth_top for layer in self.velocity_layers], dtype=np.float64),
+                depth_bottoms=np.asarray([layer.depth_bottom for layer in self.velocity_layers], dtype=np.float64),
+                p_velocities=np.asarray([layer.vp for layer in self.velocity_layers], dtype=np.float64),
+                s_velocities=np.asarray([layer.vs for layer in self.velocity_layers], dtype=np.float64),
+            ),
             discontinuities=tuple(discontinuity.build_surface() for discontinuity in self.discontinuities),
         )
-
-    def _build_depth_profile_samples(self) -> tuple[list[float], list[float], list[float]]:
-        self._validate_layer_sequence()
-        if len(self.velocity_layers) == 1:
-            layer = self.velocity_layers[0]
-            return [layer.depth_top, layer.depth_bottom], [layer.vp, layer.vp], [layer.vs, layer.vs]
-
-        min_thickness = min(layer.depth_bottom - layer.depth_top for layer in self.velocity_layers)
-        epsilon = min(1.0e-2, min_thickness * 1.0e-3)
-        epsilon = max(epsilon, 1.0e-6)
-
-        first_layer = self.velocity_layers[0]
-        depths = [first_layer.depth_top]
-        p_velocities = [first_layer.vp]
-        s_velocities = [first_layer.vs]
-
-        for layer_index, layer in enumerate(self.velocity_layers[:-1]):
-            next_layer = self.velocity_layers[layer_index + 1]
-            boundary_depth = layer.depth_bottom
-            depths.extend([boundary_depth - epsilon, boundary_depth + epsilon])
-            p_velocities.extend([layer.vp, next_layer.vp])
-            s_velocities.extend([layer.vs, next_layer.vs])
-
-        final_layer = self.velocity_layers[-1]
-        depths.append(final_layer.depth_bottom)
-        p_velocities.append(final_layer.vp)
-        s_velocities.append(final_layer.vs)
-        return depths, p_velocities, s_velocities
 
     def _validate_layer_sequence(self) -> None:
         previous_bottom: float | None = None

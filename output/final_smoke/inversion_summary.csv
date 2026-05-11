@@ -1,2 +1,0 @@
-algorithm,status,observation_count,ray_path_count,solve_velocity,solve_hypocenters,residual_rms,notes
-lsqr,placeholder,1,1,True,True,12.5,current inversion result is a structural scaffold; the numerical solver itself is not implemented yet | predicted travel times are taken from RayPath.travel_time

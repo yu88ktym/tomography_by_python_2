@@ -34,6 +34,42 @@ def _segment_travel_times_with_linear_velocity(
 
     return segment_times
 
+
+def _point_lies_on_discontinuity(
+    point: NDArray[np.float64],
+    earth_model: EarthModel,
+    *,
+    tolerance: float = 1.0e-9,
+) -> bool:
+    for surface in earth_model.discontinuities:
+        if abs(float(point[2] - surface.depth_at(point[:2]))) <= tolerance:
+            return True
+    return False
+
+
+def _segment_velocity_queries(
+    start_points: NDArray[np.float64],
+    end_points: NDArray[np.float64],
+    earth_model: EarthModel,
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    start_queries = start_points.copy()
+    end_queries = end_points.copy()
+
+    for segment_index, (start_point, end_point) in enumerate(zip(start_points, end_points, strict=True)):
+        segment_vector = end_point - start_point
+        segment_length = float(np.linalg.norm(segment_vector))
+        if segment_length <= 1.0e-12:
+            continue
+
+        unit_vector = segment_vector / segment_length
+        offset_distance = min(max(segment_length * 1.0e-6, 1.0e-9), segment_length * 0.25)
+        if _point_lies_on_discontinuity(start_point, earth_model):
+            start_queries[segment_index] = start_point + unit_vector * offset_distance
+        if _point_lies_on_discontinuity(end_point, earth_model):
+            end_queries[segment_index] = end_point - unit_vector * offset_distance
+
+    return start_queries, end_queries
+
 def _as_point3(point: NDArray[np.float64] | np.ndarray | list[float] | tuple[float, ...]) -> NDArray[np.float64]:
     # 与えられた点の座標を3次元のNumPy配列に変換します。
     array = np.asarray(point, dtype=np.float64)
@@ -201,17 +237,22 @@ class RayPath:
         """
         ray_pathを構成する点の座標を使用して、地震波の走時を計算します。
         各セグメント内で速度が線形に変化すると仮定した理論走時を、端点速度から厳密積分して求めます。
-        深さ1次元の線形速度プロファイルでは、各セグメントの理論走時を丸め誤差以外なく再現できます。
+        不連続面上の頂点は、そのまま速度を読むと上下どちらの層か不定になるため、
+        セグメント内部へごく小さく入った側の速度で one-sided に評価します。
         """
         if self.N == 0:
             return 0.0
 
-        velocities = earth_model.velocities_at(self.ray_path, phase=self.phase)
-        segment_lengths = np.linalg.norm(np.diff(self.ray_path, axis=0), axis=1)
+        start_points = self.ray_path[:-1]
+        end_points = self.ray_path[1:]
+        start_queries, end_queries = _segment_velocity_queries(start_points, end_points, earth_model)
+        start_velocities = earth_model.velocities_at(start_queries, phase=self.phase)
+        end_velocities = earth_model.velocities_at(end_queries, phase=self.phase)
+        segment_lengths = np.linalg.norm(end_points - start_points, axis=1)
         segment_times = _segment_travel_times_with_linear_velocity(
             segment_lengths=segment_lengths,
-            start_velocities=velocities[:-1],
-            end_velocities=velocities[1:],
+            start_velocities=start_velocities,
+            end_velocities=end_velocities,
         )
         travel_time = np.sum(segment_times)
         self.travel_time = float(travel_time)

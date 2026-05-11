@@ -19,6 +19,7 @@ from experiments.shared.ray_tracing_case import (
     _normalize_phase,
 )
 from seismic_tomography.domain.earth_model.earth_model import EarthModel
+from seismic_tomography.domain.earth_model.velocity_models import PiecewiseConstantLayeredVelocityModel
 from seismic_tomography.domain.ray_tracing import InitialRayGenerationRule
 
 Point3 = NDArray[np.float64]
@@ -29,6 +30,7 @@ class TemplateRuleCase:
     name: str
     template_kind: str
     enabled: bool = True
+    target_discontinuity_name: str | None = None
     turning_depth_ratio: float | None = None
     anchor_discontinuity_name: str | None = None
 
@@ -41,6 +43,7 @@ class TemplateRuleCase:
             name=self.name,
             template_kind=self.template_kind,
             enabled=self.enabled,
+            target_discontinuity_name=self.target_discontinuity_name,
             turning_depth_ratio=self.turning_depth_ratio,
             anchor_discontinuity_name=self.anchor_discontinuity_name,
         )
@@ -52,18 +55,21 @@ class TemplateRuleCase:
             raise ValueError("template_rules.enabled must be a boolean")
 
         turning_depth_ratio_raw = raw.get("turning_depth_ratio")
-        anchor_discontinuity_name_raw = raw.get("anchor_discontinuity_name")
+        target_discontinuity_name_raw = raw.get("target_discontinuity_name", raw.get("anchor_discontinuity_name"))
         return cls(
             name=str(raw.get("name", f"template_rule_{index + 1}")).strip(),
             template_kind=str(raw["template_kind"]).strip(),
             enabled=enabled_raw,
+            target_discontinuity_name=(
+                None if target_discontinuity_name_raw is None else str(target_discontinuity_name_raw).strip()
+            ),
             turning_depth_ratio=(
                 None
                 if turning_depth_ratio_raw is None
                 else _as_float(turning_depth_ratio_raw, "template_rules.turning_depth_ratio")
             ),
             anchor_discontinuity_name=(
-                None if anchor_discontinuity_name_raw is None else str(anchor_discontinuity_name_raw).strip()
+                None if target_discontinuity_name_raw is None else str(target_discontinuity_name_raw).strip()
             ),
         )
 
@@ -89,44 +95,19 @@ class InitialRayFamilyCase:
             raise ValueError("template_rules must not be empty")
 
     def build_earth_model(self) -> EarthModel:
-        depths, p_velocities, s_velocities = self._build_depth_profile_samples()
-        return EarthModel.from_depth_profile(
-            depths=depths,
-            p_velocities=p_velocities,
-            s_velocities=s_velocities,
+        self._validate_layer_sequence()
+        return EarthModel(
+            velocity_model=PiecewiseConstantLayeredVelocityModel(
+                depth_tops=np.asarray([layer.depth_top for layer in self.velocity_layers], dtype=np.float64),
+                depth_bottoms=np.asarray([layer.depth_bottom for layer in self.velocity_layers], dtype=np.float64),
+                p_velocities=np.asarray([layer.vp for layer in self.velocity_layers], dtype=np.float64),
+                s_velocities=np.asarray([layer.vs for layer in self.velocity_layers], dtype=np.float64),
+            ),
             discontinuities=tuple(discontinuity.build_surface() for discontinuity in self.discontinuities),
         )
 
     def build_generation_rules(self) -> tuple[InitialRayGenerationRule, ...]:
         return tuple(rule.build_rule() for rule in self.template_rules)
-
-    def _build_depth_profile_samples(self) -> tuple[list[float], list[float], list[float]]:
-        self._validate_layer_sequence()
-        if len(self.velocity_layers) == 1:
-            layer = self.velocity_layers[0]
-            return [layer.depth_top, layer.depth_bottom], [layer.vp, layer.vp], [layer.vs, layer.vs]
-
-        min_thickness = min(layer.depth_bottom - layer.depth_top for layer in self.velocity_layers)
-        epsilon = min(1.0e-2, min_thickness * 1.0e-3)
-        epsilon = max(epsilon, 1.0e-6)
-
-        first_layer = self.velocity_layers[0]
-        depths = [first_layer.depth_top]
-        p_velocities = [first_layer.vp]
-        s_velocities = [first_layer.vs]
-
-        for layer_index, layer in enumerate(self.velocity_layers[:-1]):
-            next_layer = self.velocity_layers[layer_index + 1]
-            boundary_depth = layer.depth_bottom
-            depths.extend([boundary_depth - epsilon, boundary_depth + epsilon])
-            p_velocities.extend([layer.vp, next_layer.vp])
-            s_velocities.extend([layer.vs, next_layer.vs])
-
-        final_layer = self.velocity_layers[-1]
-        depths.append(final_layer.depth_bottom)
-        p_velocities.append(final_layer.vp)
-        s_velocities.append(final_layer.vs)
-        return depths, p_velocities, s_velocities
 
     def _validate_layer_sequence(self) -> None:
         previous_bottom: float | None = None

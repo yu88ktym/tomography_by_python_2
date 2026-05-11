@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from experiments.test_step1.b_snell.run_case_visualizer import run_case
+from seismic_tomography.settings import THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE
 
 DEFAULT_CASE_DIRECTORY = Path(__file__).with_name("cases")
 
@@ -22,6 +23,7 @@ class SnellCaseSummary:
     fixed_residual: float
     final_residual: float
     crossing_shift: float
+    convergence_mode: str
 
 
 def run_case_suite(case_directory: Path = DEFAULT_CASE_DIRECTORY) -> tuple[SnellCaseSummary, ...]:
@@ -42,8 +44,9 @@ def run_case_suite(case_directory: Path = DEFAULT_CASE_DIRECTORY) -> tuple[Snell
                 crossing_count=result.final_ray_path.M,
                 converged=False if last_diagnostic is None else last_diagnostic.converged,
                 fixed_residual=result.fixed_boundary_residual,
-                final_residual=float("nan") if last_diagnostic is None else last_diagnostic.residual,
+                final_residual=result.final_objective_residual,
                 crossing_shift=crossing_shift,
+                convergence_mode=result.case.solver.ray_tracing_convergence_mode,
             )
         )
     return tuple(summaries)
@@ -51,10 +54,16 @@ def run_case_suite(case_directory: Path = DEFAULT_CASE_DIRECTORY) -> tuple[Snell
 
 def main() -> int:
     for summary in run_case_suite():
+        final_residual_display = (
+            "unknown (theoretical mode)"
+            if summary.convergence_mode == THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE
+            else f"{summary.final_residual:.6f}"
+        )
         print(
             f"{summary.case_id}: crossings={summary.crossing_count}, "
-            f"converged={summary.converged}, fixed_residual={summary.fixed_residual:.6f}, "
-            f"final_residual={summary.final_residual:.6f}, crossing_shift={summary.crossing_shift:.6f}"
+            f"converged={summary.converged}, fixed_objective_residual={summary.fixed_residual:.6f}, "
+            f"final_residual={final_residual_display}, objective_residual={summary.final_residual:.6f}, "
+            f"crossing_shift={summary.crossing_shift:.6f}"
         )
     return 0
 
