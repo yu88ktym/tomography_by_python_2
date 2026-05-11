@@ -4,11 +4,17 @@ from typing import Protocol, Sequence
 
 from seismic_tomography.advanced_settings import RayTracingAdvancedSettings
 from seismic_tomography.domain.earth_model.earth_model import EarthModel
+from seismic_tomography.domain.ray_tracing import (
+    InitialRayFamilyBuilder,
+    InitialRayGenerationRule,
+    InitialRayTemplateFactory,
+)
 from seismic_tomography.domain.ray_tracing.ray_tracing_factory import (
     PseudoBendingAndSnellRayTracingFactory,
     RayTracingFactory,
 )
 from seismic_tomography.domain.ray_path import RayPath
+from seismic_tomography.services.initial_ray_candidate_selection_service import InitialRayCandidateSelectionService
 
 
 class RayTracingSettings(Protocol):
@@ -59,11 +65,35 @@ class RayTracingService:
 
     def trace_ray(self, source, receiver, phase: str, observed_travel_time: float | None = None) -> RayPath:
         """単一の震源と観測点に対して波線を 1 本計算します。"""
-        return self._build_ray_tracer().create_ray(
+        tracer = self._build_ray_tracer()
+        resolved_phase_name = self._resolve_phase_name(phase)
+        normalized_observed_travel_time = None if observed_travel_time is None else float(observed_travel_time)
+
+        if (
+            normalized_observed_travel_time is not None
+            and isinstance(tracer, PseudoBendingAndSnellRayTracingFactory)
+        ):
+            rules = self._build_default_initial_ray_generation_rules(source=source, phase_name=resolved_phase_name)
+            templates = InitialRayTemplateFactory(self.earth_model).create_templates(
+                source_point=source,
+                receiver_point=receiver,
+                rules=rules,
+            )
+            candidates = InitialRayFamilyBuilder().build_candidates(
+                templates,
+                phase=self._propagation_phase_for(resolved_phase_name),
+            )
+            selection_result = InitialRayCandidateSelectionService(tracer).trace_candidates(
+                candidates,
+                observed_travel_time=normalized_observed_travel_time,
+            )
+            return selection_result.selected_candidate.final_ray_path
+
+        return tracer.create_ray(
             source,
             receiver,
-            phase,
-            observed_travel_time=None if observed_travel_time is None else float(observed_travel_time),
+            self._propagation_phase_for(resolved_phase_name),
+            observed_travel_time=normalized_observed_travel_time,
         )
 
     def create_rays(
@@ -87,7 +117,7 @@ class RayTracingService:
 
         source_points = self.sources if sources is None else list(sources)
         receiver_points = self.receivers if receivers is None else list(receivers)
-        tracing_phase = self._resolve_phase(phase)
+        tracing_phase = self._resolve_phase_name(phase)
 
         ray_path_set = self.build_ray_path_set(source_points, receiver_points)
         return [
@@ -95,15 +125,55 @@ class RayTracingService:
             for source, receiver in ray_path_set
         ]
 
-    def _resolve_phase(self, phase: str | None) -> str:
+    def _resolve_phase_name(self, phase: str | None) -> str:
         """波線追跡に使う位相を解決します."""
         candidate = self.settings.phase if phase is None else phase
         if candidate is None or not str(candidate).strip():
             raise ValueError("phase must be specified for ray tracing")
-        normalized = str(candidate).strip().upper()
+        stripped = str(candidate).strip()
+        normalized = stripped.upper()
+        if normalized in {"P", "S"}:
+            return normalized
+        if stripped.lower() == "pp":
+            return "pP"
+        if stripped == "pP":
+            return stripped
+        if stripped.lower() == "sp" or stripped.lower() == "ps" or stripped.lower() == "ss":
+            raise ValueError(f"Unsupported reflected or converted phase for current step2 workflow: {candidate}")
         if normalized not in {"P", "S"}:
             raise ValueError(f"Unsupported phase: {candidate}")
         return normalized
+
+    def _propagation_phase_for(self, phase_name: str) -> str:
+        return "P" if phase_name in {"P", "pP"} else "S"
+
+    def _build_default_initial_ray_generation_rules(
+        self,
+        source,
+        phase_name: str,
+    ) -> tuple[InitialRayGenerationRule, ...]:
+        source_depth = float(source[2])
+        surface_reflection = phase_name == "pP"
+        candidate_prefix = phase_name
+        rules = [
+            InitialRayGenerationRule(
+                name=f"{candidate_prefix} direct",
+                template_kind="direct",
+                surface_reflection=surface_reflection,
+            )
+        ]
+        for surface in self.earth_model.discontinuities:
+            if float(surface.depth_at(source[:2])) <= source_depth:
+                continue
+            rules.append(
+                InitialRayGenerationRule(
+                    name=f"{candidate_prefix} via {surface.name.title()}",
+                    template_kind="layer_dive",
+                    target_discontinuity_name=surface.name,
+                    surface_reflection=surface_reflection,
+                )
+            )
+        return tuple(rules)
 
     def _build_ray_tracer(self) -> RayTracingFactory:
         """設定に従って tracing アルゴリズムを解決します."""

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from seismic_tomography.advanced_settings import RayTracingAdvancedSettings
-from seismic_tomography.domain.earth_model.earth_model import EarthModel
+from seismic_tomography.domain.earth_model.earth_model import EarthModel, FixedDepthDiscontinuity
 from seismic_tomography.domain.ray_path import RayPath
 from seismic_tomography.domain.ray_tracing.ray_tracing_factory import (
     PseudoBendingAndSnellRayTracingFactory,
@@ -225,3 +225,101 @@ def test_build_ray_tracer_uses_ray_tracing_constants_from_settings() -> None:
     assert tracer.max_point_count == 32
     assert tracer.pseudo_bending_epsilon == pytest.approx(1.0e-10)
     assert tracer.pseudo_bending_fixed_point_steps == 5
+
+
+def test_trace_ray_uses_step2_candidate_family_for_pseudo_bending_solver() -> None:
+    class SpyStep2Tracer(PseudoBendingAndSnellRayTracingFactory):
+        def __init__(self, earth_model: EarthModel):
+            super().__init__(earth_model=earth_model, max_iterations=1)
+            self.seed_paths: list[RayPath] = []
+
+        def create_ray_from_seed(self, initial_ray_path: RayPath, observed_travel_time: float | None = None):
+            self.seed_paths.append(initial_ray_path)
+            final_ray_path = RayPath(
+                phase=initial_ray_path.phase,
+                receiver=initial_ray_path.receiver.copy(),
+                source=initial_ray_path.source.copy(),
+                discontinuity_cross_index=None if initial_ray_path.discontinuity_cross_index is None else initial_ray_path.discontinuity_cross_index.copy(),
+                ray_path=initial_ray_path.ray_path.copy(),
+                travel_time=float(observed_travel_time) - {2: 0.2, 5: 0.5, 7: 0.8}[initial_ray_path.N],
+            )
+            return final_ray_path, ()
+
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 15.0, 35.0, 120.0],
+        p_velocities=[5.3, 5.8, 7.7, 7.7],
+        s_velocities=[3.0, 3.4, 4.4, 4.4],
+        discontinuities=(
+            FixedDepthDiscontinuity(name="conrad", depth=15.0),
+            FixedDepthDiscontinuity(name="moho", depth=35.0),
+        ),
+    )
+    spy_solver = SpyStep2Tracer(earth_model)
+    service = RayTracingService(
+        earth_model=earth_model,
+        ray_solver=spy_solver,
+        sources=[],
+        receivers=[],
+        settings=build_settings(),
+    )
+
+    ray_path = service.trace_ray(
+        source=np.array([12.0, 0.0, 10.0]),
+        receiver=np.array([0.0, 0.0, 0.0]),
+        phase="P",
+        observed_travel_time=12.5,
+    )
+
+    assert isinstance(ray_path, RayPath)
+    assert len(spy_solver.seed_paths) == 3
+    assert [seed.N for seed in spy_solver.seed_paths] == [2, 5, 7]
+
+
+def test_trace_ray_accepts_pp_phase_and_generates_surface_reflection_family() -> None:
+    class SpyStep2Tracer(PseudoBendingAndSnellRayTracingFactory):
+        def __init__(self, earth_model: EarthModel):
+            super().__init__(earth_model=earth_model, max_iterations=1)
+            self.seed_paths: list[RayPath] = []
+
+        def create_ray_from_seed(self, initial_ray_path: RayPath, observed_travel_time: float | None = None):
+            self.seed_paths.append(initial_ray_path)
+            final_ray_path = RayPath(
+                phase=initial_ray_path.phase,
+                receiver=initial_ray_path.receiver.copy(),
+                source=initial_ray_path.source.copy(),
+                discontinuity_cross_index=None if initial_ray_path.discontinuity_cross_index is None else initial_ray_path.discontinuity_cross_index.copy(),
+                ray_path=initial_ray_path.ray_path.copy(),
+                travel_time=float(observed_travel_time) - {3: 0.4, 6: 0.7, 8: 0.9}[initial_ray_path.N],
+            )
+            return final_ray_path, ()
+
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 15.0, 35.0, 120.0],
+        p_velocities=[5.3, 5.8, 7.7, 7.7],
+        s_velocities=[3.0, 3.4, 4.4, 4.4],
+        discontinuities=(
+            FixedDepthDiscontinuity(name="conrad", depth=15.0),
+            FixedDepthDiscontinuity(name="moho", depth=35.0),
+        ),
+    )
+    spy_solver = SpyStep2Tracer(earth_model)
+    service = RayTracingService(
+        earth_model=earth_model,
+        ray_solver=spy_solver,
+        sources=[],
+        receivers=[],
+        settings=build_settings(),
+    )
+
+    ray_path = service.trace_ray(
+        source=np.array([12.0, 0.0, 10.0]),
+        receiver=np.array([0.0, 0.0, 0.0]),
+        phase="pP",
+        observed_travel_time=12.5,
+    )
+
+    assert isinstance(ray_path, RayPath)
+    assert len(spy_solver.seed_paths) == 3
+    assert all(seed.phase == "P" for seed in spy_solver.seed_paths)
+    assert [seed.N for seed in spy_solver.seed_paths] == [3, 6, 8]
+    assert all(any(np.isclose(seed.ray_path[1:-1, 2], 0.0)) for seed in spy_solver.seed_paths)

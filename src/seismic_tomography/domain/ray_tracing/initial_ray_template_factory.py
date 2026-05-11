@@ -73,6 +73,7 @@ class InitialRayGenerationRule:
     target_discontinuity_name: str | None = None
     turning_depth_ratio: float | None = None
     anchor_discontinuity_name: str | None = None
+    surface_reflection: bool = False
 
     def __post_init__(self) -> None:
         normalized_name = str(self.name).strip()
@@ -171,6 +172,8 @@ class InitialRayTemplateFactory:
         source: NDArray[np.float64],
         receiver: NDArray[np.float64],
     ) -> NDArray[np.float64]:
+        if rule.surface_reflection:
+            return self._build_surface_reflected_anchor_points(rule=rule, source=source, receiver=receiver)
         if rule.template_kind == "direct":
             return np.vstack((receiver, source))
         if rule.template_kind == "layer_dive":
@@ -190,6 +193,35 @@ class InitialRayTemplateFactory:
             receiver=receiver,
             discontinuity_name=str(rule.target_discontinuity_name),
         )
+
+    def _build_surface_reflected_anchor_points(
+        self,
+        rule: InitialRayGenerationRule,
+        source: NDArray[np.float64],
+        receiver: NDArray[np.float64],
+    ) -> NDArray[np.float64]:
+        if float(source[2]) <= 0.0:
+            raise ValueError("surface_reflection templates require a subsurface source")
+
+        reflection_point = np.array(
+            [source[0], source[1], 0.0],
+            dtype=np.float64,
+        )
+        reflected_rule = InitialRayGenerationRule(
+            name=rule.name,
+            template_kind=rule.template_kind,
+            enabled=rule.enabled,
+            target_discontinuity_name=rule.target_discontinuity_name,
+            turning_depth_ratio=rule.turning_depth_ratio,
+            anchor_discontinuity_name=rule.anchor_discontinuity_name,
+            surface_reflection=False,
+        )
+        reflected_subpath = self._build_anchor_points(
+            rule=reflected_rule,
+            source=reflection_point,
+            receiver=receiver,
+        )
+        return _collapse_consecutive_duplicate_points(np.vstack((reflected_subpath, source)))
 
     def _build_layer_dive_anchor_points(
         self,

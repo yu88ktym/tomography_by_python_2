@@ -44,7 +44,7 @@ top-level `experiments/` の現在位置を step ごとにまとめると次の�
 | [step1-c / 8.4](ray_tracing_implementation_strategy.md#strategy-step1-c) | 実装済み | fixed Conrad / Moho surface + sampled 1D velocity profile で multi-seed 収束を追跡 | `experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py` |
 | [step1-d / 8.5](ray_tracing_implementation_strategy.md#strategy-step1-d) | 実装済み | step1-a / step1-b / step1-c をまたいで convergence mode を検証 | `experiments/test_step1/a_fixed_boundary/run_case_visualizer.py` ほか |
 | [step2-a / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-a) | 実装済み | direct / layer_dive の初期波線群 preview | `experiments/test_step2/template_preview/initial_ray_family_visualizer.py` |
-| [step2-b / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-b) | 実装済み | 候補波線の追跡と選択比較 | `experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py` |
+| [step2-b / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-b) | 実装済み | 候補波線の個別追跡と選択比較 | `experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py` |
 | [step3-a / 9.2](ray_tracing_implementation_strategy.md#strategy-step3-a) | 実装済み | control row を rule に正規化し accept / skip を preview | `experiments/test_step3/control_preview/control_preview_visualizer.py` |
 | [step3-b / 9.2](ray_tracing_implementation_strategy.md#strategy-step3-b) | 未着手 | control factory と採否説明 presenter の統合 | 今後追加 |
 | [step4-a / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-a) | 骨格のみ | real-data event/pick sampling preview の配置先 | `experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py` |
@@ -75,7 +75,7 @@ top-level `experiments/` の現在位置を step ごとにまとめると次の�
 - `experiments/test_step2/template_preview/`
    [step2-a / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-a) の geometry preview を置きます。
 - `experiments/test_step2/trace_candidates/`
-   [step2-b / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-b) の candidate trace 比較を置きます。
+   [step2-b / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-b) の candidate 個別 trace と selection 確認を置きます。
 - `experiments/test_step3/control_preview/`
    [step3-a / 9.2](ray_tracing_implementation_strategy.md#strategy-step3-a) の control preview を置きます。
 - `experiments/test_step4/sampling_preview/`
@@ -262,84 +262,107 @@ current の runnable program は、直感的に追いやすいように直接 `.
    cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py --no-show --save-path output/step1_c_pseudo_bending_and_snell.png
    ```
 
-### 7.2 step2 以降の entrypoint
+### 7.2 step2 以降の runnable programs
 
 以下は step2 以降の current entrypoint です。
 [step2-a / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-a) は case JSON と domain の template factory を使う current runnable で、[step2-b / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-b) は candidate trace と selection を比較できる current runnable です。[step3-a / 9.2](ray_tracing_implementation_strategy.md#strategy-step3-a) も current runnable になっており、[step4-a / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-a) / [step4-b / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-b) は標準ひな形の runnable skeleton です。
 
-1. [experiments/test_step1/base_pseudo_bending/run_case_visualizer.py](../experiments/test_step1/base_pseudo_bending/run_case_visualizer.py)
+補足として、top-level experiments への移行受け皿である [step1-base / 7.5](ray_tracing_implementation_strategy.md#strategy-step1-base) の placeholder entrypoint もここに置いています。
 
-   役割: [step1-base / 7.5](ray_tracing_implementation_strategy.md#strategy-step1-base) の pseudo-bending visualizer を top-level experiments へ移すための受け皿です。
+#### [step1-base / 7.5](ray_tracing_implementation_strategy.md#strategy-step1-base) top-level placeholder
 
-   実行コマンド:
+[experiments/test_step1/base_pseudo_bending/run_case_visualizer.py](../experiments/test_step1/base_pseudo_bending/run_case_visualizer.py)
 
-   ```bash
-   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/base_pseudo_bending/run_case_visualizer.py
-   ```
+役割: [step1-base / 7.5](ray_tracing_implementation_strategy.md#strategy-step1-base) の pseudo-bending visualizer を top-level experiments へ移すための受け皿です。
 
-2. [experiments/test_step1/base_pseudo_bending/run_case_suite.py](../experiments/test_step1/base_pseudo_bending/run_case_suite.py)
+実行コマンド:
 
-   役割: [step1-base / 7.5](ray_tracing_implementation_strategy.md#strategy-step1-base) の case 群一括実行用 placeholder です。
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/base_pseudo_bending/run_case_visualizer.py
+```
 
-   実行コマンド:
+[experiments/test_step1/base_pseudo_bending/run_case_suite.py](../experiments/test_step1/base_pseudo_bending/run_case_suite.py)
 
-   ```bash
-   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/base_pseudo_bending/run_case_suite.py
-   ```
+役割: [step1-base / 7.5](ray_tracing_implementation_strategy.md#strategy-step1-base) の case 群一括実行用 placeholder です。
 
-3. [experiments/test_step2/template_preview/initial_ray_family_visualizer.py](../experiments/test_step2/template_preview/initial_ray_family_visualizer.py)
+実行コマンド:
 
-   役割: [step2-a / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-a) として、case JSON の template_rules から `P direct` と Conrad / Moho へ順に深く潜る initial ray family を生成して geometry preview を確認します。
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/base_pseudo_bending/run_case_suite.py
+```
 
-   実行コマンド:
+#### [step2-a / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-a) initial ray family preview
 
-   ```bash
-   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/template_preview/initial_ray_family_visualizer.py
-   ```
+[experiments/test_step2/template_preview/initial_ray_family_visualizer.py](../experiments/test_step2/template_preview/initial_ray_family_visualizer.py)
 
-   既定ケースを保存だけしたい場合:
+役割: [step2-a / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-a) として、sampled 1D velocity profile と discontinuity jump を持つ case JSON から、`P direct`、`P via Conrad`、`P via Moho`、`pP direct`、`pP via Conrad`、`pP via Moho` の initial ray family を生成して geometry preview を確認します。
 
-   ```bash
-   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/template_preview/initial_ray_family_visualizer.py --no-show --save-path output/step2_a_initial_ray_family.png
-   ```
+実行コマンド:
 
-4. [experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py](../experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py)
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/template_preview/initial_ray_family_visualizer.py
+```
 
-   役割: [step2-b / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-b) として、InitialRayFamilyBuilder と InitialRayCandidateSelectionService を使い、candidate ごとの収束と選択を比較可視化します。
-   標準ケースでは Conrad 15 km / Moho 35 km の成層モデルを使い、`P direct`、`P via Conrad`、`P via Moho` を比較します。
-   top-level experiments では打切りを理論走時更新量で揃え、candidate の選択理由そのものは observed residual で比較します。
+既定ケースを保存だけしたい場合:
 
-   実行コマンド:
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/template_preview/initial_ray_family_visualizer.py --no-show --save-path output/step2_a_initial_ray_family.png
+```
 
-   ```bash
-   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py
-   ```
+#### [step2-b / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-b) candidate trace + selection
 
-   既定ケースを保存だけしたい場合:
+[experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py](../experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py)
 
-   ```bash
-   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py --no-show --save-path output/step2_b_trace_candidates.png
-   ```
+役割: [step2-b / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-b) として、InitialRayFamilyBuilder と InitialRayCandidateSelectionService を使い、`P` と `pP` の candidate family をそれぞれ独立に収束させ、candidate を 1 本ずつ切り替えながら収束と選択を確認します。
+top-level experiments では打切りを理論走時更新量で揃え、candidate の選択理由そのものは observed residual で比較します。viewer は `↑` / `↓` で candidate 切替、`←` / `→` で iteration 移動に対応しています。
 
-5. [experiments/test_step3/control_preview/control_preview_visualizer.py](../experiments/test_step3/control_preview/control_preview_visualizer.py)
+実行コマンド:
 
-   役割: [step3-a / 9.2](ray_tracing_implementation_strategy.md#strategy-step3-a) として、control row を domain rule に正規化し、accept / skip 理由を preview する current runnable です。
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py
+```
 
-   実行コマンド:
+既定ケースを保存だけしたい場合:
 
-   ```bash
-   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step3/control_preview/control_preview_visualizer.py
-   ```
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py --no-show --save-path output/step2_b_trace_candidates.png
+```
 
-6. [experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py](../experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py)
+#### [step3-a / 9.2](ray_tracing_implementation_strategy.md#strategy-step3-a) control preview
 
-   役割: [step4-a / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-a) と [step4-b / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-b) の preview を確認する runnable skeleton です。
+[experiments/test_step3/control_preview/control_preview_visualizer.py](../experiments/test_step3/control_preview/control_preview_visualizer.py)
 
-   実行コマンド:
+役割: [step3-a / 9.2](ray_tracing_implementation_strategy.md#strategy-step3-a) として、control row を domain rule に正規化し、accept / skip 理由を preview する current runnable です。
 
-   ```bash
-   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py
-   ```
+実行コマンド:
+
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step3/control_preview/control_preview_visualizer.py
+```
+
+#### [step4-a / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-a) real-data sampling preview
+
+[experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py](../experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py)
+
+役割: [step4-a / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-a) の real data sampling preview を確認する runnable skeleton です。
+
+実行コマンド:
+
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py
+```
+
+#### [step4-b / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-b) sampled result preview skeleton
+
+[experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py](../experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py)
+
+役割: [step4-b / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-b) の sampled result tracing / residual 可視化に進むための入口を兼ねる runnable skeleton です。現時点では [step4-a / 9.3](ray_tracing_implementation_strategy.md#strategy-step4-a) と同じ preview 入口を使います。
+
+実行コマンド:
+
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step4/sampling_preview/real_data_sampling_visualizer.py
+```
 
 ## 7. case JSON の現在の責務
 

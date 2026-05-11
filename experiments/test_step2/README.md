@@ -2,20 +2,24 @@
 
 step2 では初期波線群の preview と trace-selection を top-level experiments 配下で確認します。
 
-- [template_preview](template_preview): step2-a の current runnable です。case JSON の template_rules を InitialRayGenerationRule と InitialRayTemplateFactory へ渡し、direct と Conrad / Moho へ順に深く潜る候補 geometry を可視化します。
-- [trace_candidates](trace_candidates): step2-b の current runnable です。InitialRayFamilyBuilder と InitialRayCandidateSelectionService を使って、candidate ごとの収束結果と選択理由を比較します。
+- [template_preview](template_preview): step2-a の current runnable です。case JSON の template_rules を InitialRayGenerationRule と InitialRayTemplateFactory へ渡し、sampled 1D velocity profile 上で P / pP の初期候補 geometry を可視化します。
+- [trace_candidates](trace_candidates): step2-b の current runnable です。InitialRayFamilyBuilder と InitialRayCandidateSelectionService を使って、candidate ごとの独立収束結果を 1 本ずつ確認しながら、最終的な選択理由を比較します。
 
-標準ケースでは、15 km の Conrad 面と 35 km の Moho 面を持つ成層モデルを使います。
+標準ケースでは、step1-c と同じ sampled 1D velocity profile を背景に、15 km の Conrad 面と 35 km の Moho 面に対する jump を重ねて使います。
 初期波線は次の規則で置きます。
 
 - `P direct`: 受振点から震源へ直結する seed です。途中で不連続面を横切るなら、その交点を seed に含めます。
 - `P via Conrad`: Conrad の下の層へ一度潜ってから戻る seed です。
 - `P via Moho`: Moho の下の層へ一度潜ってから戻る seed です。
+- `pP direct`: いったん地表 `z=0` で反射してから震源へ戻る seed です。
+- `pP via Conrad`: 地表反射後に Conrad の下へ一度潜ってから戻る seed です。
+- `pP via Moho`: 地表反射後に Moho の下へ一度潜ってから戻る seed です。
 
 `trace_candidates` の ray tracing は top-level experiments の方針に合わせて
 `solver.ray_tracing_convergence_mode=theoretical_travel_time_delta` で固定しています。
 そのため、candidate ごとの iteration history は理論走時ベースで表示し、
 最終的な候補選択は observed travel time に対する objective residual で比較します。
+viewer では、`↑` / `↓` で candidate を順番に切り替え、`←` / `→` で現在 candidate の iteration を前後に移動できます。
 
 実行コマンド:
 

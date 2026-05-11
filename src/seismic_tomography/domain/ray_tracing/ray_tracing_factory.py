@@ -7,7 +7,7 @@ from numpy.typing import NDArray
 from scipy.optimize import minimize_scalar
 
 from seismic_tomography.advanced_settings import RayTracingAdvancedSettings
-from seismic_tomography.domain.earth_model.earth_model import EarthModel
+from seismic_tomography.domain.earth_model.earth_model import EarthModel, FixedDepthDiscontinuity
 from seismic_tomography.domain.models import Point3
 from seismic_tomography.domain.ray_path import RayPath
 from seismic_tomography.settings import (
@@ -21,6 +21,7 @@ Path3 = NDArray[np.float64]
 
 _DEFAULT_SETTINGS = Settings()
 _DEFAULT_RAY_TRACING_ADVANCED_SETTINGS = RayTracingAdvancedSettings()
+_SURFACE_BOUNDARY = FixedDepthDiscontinuity(name="surface", depth=0.0)
 
 
 def _model_max_depth(earth_model: EarthModel, fallback_depth: float) -> float:
@@ -355,13 +356,13 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         previous_point = path[boundary_index - 1]
         current_point = path[boundary_index]
         next_point = path[boundary_index + 1]
-        surface = self._closest_discontinuity_surface(current_point)
+        surface = self._closest_boundary_surface(current_point)
         if surface is None:
             return None
 
         previous_side = self._point_side_against_surface(previous_point, surface)
         next_side = self._point_side_against_surface(next_point, surface)
-        if previous_side == 0 or next_side == 0 or previous_side == next_side:
+        if previous_side == 0 or next_side == 0:
             return None
 
         horizontal_start = previous_point[:2]
@@ -407,18 +408,19 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
             horizontal_start + horizontal_direction * float(np.clip(result.x, 0.0, 1.0)),
         )
 
-    def _closest_discontinuity_surface(self, point: NDArray[np.float64]):
-        if not self.earth_model.discontinuities:
-            return None
-
+    def _closest_boundary_surface(self, point: NDArray[np.float64]):
+        surfaces = self._boundary_surfaces()
         closest_surface = None
         closest_distance = np.inf
-        for surface in self.earth_model.discontinuities:
+        for surface in surfaces:
             distance = abs(float(point[2] - surface.depth_at(point[:2])))
             if distance < closest_distance:
                 closest_distance = distance
                 closest_surface = surface
         return closest_surface
+
+    def _boundary_surfaces(self):
+        return (_SURFACE_BOUNDARY, *self.earth_model.discontinuities)
 
     def _point_side_against_surface(self, point: NDArray[np.float64], surface) -> int:
         signed_distance = float(point[2] - surface.depth_at(point[:2]))
@@ -477,13 +479,12 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         モデルに登録された地震波不連続面との交点を追加するためのメソッドです。
         具体的な実装はここに記述します。
         """
-        if ray_path.N < 2 or not self.earth_model.discontinuities:
+        if ray_path.N < 2:
             ray_path.update_discontinuity_cross_index(None)
             return
 
         path = ray_path.ray_path
         rebuilt_points: list[NDArray[np.float64]] = [path[0].copy()]
-        discontinuity_indices: list[int] = []
 
         for segment_index in range(path.shape[0] - 1):
             start_point = path[segment_index]
@@ -491,30 +492,22 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
             crossings = self._segment_discontinuity_crossings(start_point, end_point)
 
             for parameter, crossing_point in crossings:
-                # 交点が既存の頂点と一致する場合は重複追加せず、その頂点番号だけを固定点として記録します。
                 if parameter <= self.pseudo_bending_epsilon:
-                    self._append_discontinuity_index(discontinuity_indices, len(rebuilt_points) - 1)
                     continue
 
                 if parameter >= 1.0 - self.pseudo_bending_epsilon:
                     continue
 
                 if np.allclose(crossing_point, rebuilt_points[-1], atol=self.pseudo_bending_epsilon, rtol=0.0):
-                    self._append_discontinuity_index(discontinuity_indices, len(rebuilt_points) - 1)
                     continue
 
                 rebuilt_points.append(crossing_point)
-                self._append_discontinuity_index(discontinuity_indices, len(rebuilt_points) - 1)
 
             rebuilt_points.append(end_point.copy())
 
-            if any(parameter >= 1.0 - self.pseudo_bending_epsilon for parameter, _ in crossings):
-                self._append_discontinuity_index(discontinuity_indices, len(rebuilt_points) - 1)
-
-        ray_path.update_path(np.vstack(rebuilt_points))
-        ray_path.update_discontinuity_cross_index(
-            None if not discontinuity_indices else np.asarray(discontinuity_indices, dtype=np.int64)
-        )
+        rebuilt_path = np.vstack(rebuilt_points)
+        ray_path.update_path(rebuilt_path)
+        ray_path.update_discontinuity_cross_index(self._detect_boundary_vertex_indices(rebuilt_path))
 
     def _segment_discontinuity_crossings(
         self,
@@ -587,6 +580,20 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         if not discontinuity_indices or discontinuity_indices[-1] != index:
             discontinuity_indices.append(index)
 
+    def _detect_boundary_vertex_indices(self, path: Path3) -> NDArray[np.int64] | None:
+        if path.shape[0] <= 2:
+            return None
+
+        tolerance = max(self.pseudo_bending_epsilon, 1.0e-9)
+        boundary_indices = [
+            index
+            for index in range(1, path.shape[0] - 1)
+            if any(abs(float(path[index, 2]) - surface.depth_at(path[index, :2])) <= tolerance for surface in self._boundary_surfaces())
+        ]
+        if not boundary_indices:
+            return None
+        return np.asarray(boundary_indices, dtype=np.int64)
+
     def _add_middle_points(self, ray_path: RayPath) -> bool:
         """各セグメントの中点を追加し、以後に更新可能な点を増やします。"""
         if ray_path.N < 2:
@@ -653,7 +660,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         end_point: NDArray[np.float64],
     ) -> bool:
         tolerance = max(self.pseudo_bending_epsilon * 100.0, 1.0e-9)
-        for surface in self.earth_model.discontinuities:
+        for surface in self._boundary_surfaces():
             start_depth = surface.depth_at(start_point[:2])
             end_depth = surface.depth_at(end_point[:2])
             if abs(float(start_point[2]) - start_depth) > tolerance:
