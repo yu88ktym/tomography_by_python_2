@@ -6,6 +6,24 @@ from typing import Any
 
 from seismic_tomography.advanced_settings import RayTracingAdvancedSettings
 
+OBSERVED_RESIDUAL_DELTA_CONVERGENCE = "observed_residual_delta"
+THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE = "theoretical_travel_time_delta"
+
+
+def normalize_ray_tracing_convergence_mode(value: object) -> str:
+    normalized = str(value).strip().lower()
+    aliases = {
+        OBSERVED_RESIDUAL_DELTA_CONVERGENCE: OBSERVED_RESIDUAL_DELTA_CONVERGENCE,
+        "observed": OBSERVED_RESIDUAL_DELTA_CONVERGENCE,
+        "observed_residual": OBSERVED_RESIDUAL_DELTA_CONVERGENCE,
+        THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE: THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE,
+        "theoretical": THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE,
+        "theoretical_travel_time": THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE,
+    }
+    if normalized not in aliases:
+        raise ValueError(f"Unsupported ray tracing convergence mode: {value}")
+    return aliases[normalized]
+
 
 @dataclass(slots=True)
 class Settings:
@@ -22,9 +40,15 @@ class Settings:
     update_scale_start: float = 1.2              # 波線追跡の更新量のスケーリングの初期値。大きいほど最初は大胆に更新しますが、収束しないリスクも高まります。
     update_scale_end: float = 1.0                # 波線追跡の更新量のスケーリングの最終値。収束に近づくほど更新量を減らすことで、安定した収束を促します。
     convergence_tolerance: float = 0.5e-2        # 波線追跡の収束判定閾値。単位は秒で、連続 2 反復の「走時 RMS 更新量」がこの値以下なら収束とみなします。
+    ray_tracing_convergence_mode: str = OBSERVED_RESIDUAL_DELTA_CONVERGENCE
     initial_turning_depth_ratio: float = 0.6     # 波線追跡の初期値の設定に使用するパラメータ。震源と観測点を結ぶ線分上の点のうち、震源からの距離がこの比率になる点を初期の屈曲点として使用します。
     max_point_count: int = 512                   # 波線追跡で使用する点の最大数。点の数が多いほど複雑な経路を表現できますが、計算コストも高くなります。
     ray_tracing_advanced_settings: RayTracingAdvancedSettings = field(default_factory=RayTracingAdvancedSettings)
+
+    def __post_init__(self) -> None:
+        self.ray_tracing_convergence_mode = normalize_ray_tracing_convergence_mode(
+            self.ray_tracing_convergence_mode,
+        )
 
     @classmethod
     def from_mapping(cls, values: Mapping[str, Any]) -> "Settings":
@@ -46,6 +70,9 @@ class Settings:
             update_scale_start=float(values.get("update_scale_start", defaults.update_scale_start)),
             update_scale_end=float(values.get("update_scale_end", defaults.update_scale_end)),
             convergence_tolerance=float(values.get("convergence_tolerance", defaults.convergence_tolerance)),
+            ray_tracing_convergence_mode=normalize_ray_tracing_convergence_mode(
+                values.get("ray_tracing_convergence_mode", defaults.ray_tracing_convergence_mode)
+            ),
             initial_turning_depth_ratio=float(
                 values.get("initial_turning_depth_ratio", defaults.initial_turning_depth_ratio)
             ),
@@ -66,6 +93,7 @@ class Settings:
             "update_scale_start": self.update_scale_start,
             "update_scale_end": self.update_scale_end,
             "convergence_tolerance": self.convergence_tolerance,
+            "ray_tracing_convergence_mode": self.ray_tracing_convergence_mode,
             "initial_turning_depth_ratio": self.initial_turning_depth_ratio,
             "max_point_count": self.max_point_count,
             "ray_tracing_advanced_settings": self.ray_tracing_advanced_settings.as_dict(),

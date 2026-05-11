@@ -11,6 +11,14 @@ from matplotlib.figure import Figure
 from matplotlib.widgets import Button
 from numpy.typing import NDArray
 
+from seismic_tomography.experiments.viewer_layout import (
+    StandardExperimentAxes,
+    collect_legend_entries,
+    create_standard_experiment_figure,
+    plot_velocity_profile,
+    render_external_legend,
+)
+
 Path3 = NDArray[np.float64]
 NumberFormat = Literal["scientific", "standard"]
 
@@ -97,8 +105,8 @@ def resolve_viewer_labels(in_japanese: bool) -> ViewerLabels:
                     added_middle_points="中点追加",
                     update_scale="更新倍率 [-]",
                     update_scale_range="倍率範囲 [-]",
-                    move_hint="← / → クリックで移動",
-                    shift_hint="Shift+クリック: +/-10",
+                    move_hint="← / → キーまたはボタンで移動",
+                    shift_hint="Shift+キー/クリック: +/-10",
                     info_font_family=candidate,
                     rms_delta_graph_title="走時RMS更新量 / 打ち切り誤差の推移",
                     residual_graph_title="走時RMS残差の推移",
@@ -132,8 +140,8 @@ def resolve_viewer_labels(in_japanese: bool) -> ViewerLabels:
         added_middle_points="added midpoints",
         update_scale="update scale [-]",
         update_scale_range="scale range [-]",
-        move_hint="click ← / → to move",
-        shift_hint="Shift+click: +/-10",
+        move_hint="Left / Right keys or buttons: move",
+        shift_hint="Shift+key/click: +/-10",
         info_font_family="monospace",
         rms_delta_graph_title="Travel-time RMS delta / tolerance history",
         residual_graph_title="Travel-time RMS residual history",
@@ -151,9 +159,15 @@ def ray_path_coordinates(ray_path: Path3) -> tuple[NDArray[np.float64], NDArray[
 class PseudoBendingIterationViewer:
     """matplotlib のボタン操作で pseudo-bending の反復を閲覧する UI です."""
 
-    def __init__(self, figure: Figure, axis: Axes, results: tuple[Any, ...], labels: ViewerLabels, number_format: NumberFormat):
+    def __init__(self, figure: Figure, layout: StandardExperimentAxes, results: tuple[Any, ...], labels: ViewerLabels, number_format: NumberFormat):
         self.figure = figure
-        self.axis = axis
+        self.layout = layout
+        self.legend_axis = layout.legend_axis
+        self.axis = layout.main_axis
+        self.velocity_axis = layout.velocity_axis
+        self.info_axis = layout.info_axis
+        self.rms_delta_axis = layout.primary_metric_axis
+        self.residual_axis = layout.secondary_metric_axis
         self.results = results
         self.labels = labels
         self.number_format = number_format
@@ -163,9 +177,7 @@ class PseudoBendingIterationViewer:
         self.current_index = self.current_iteration_indices[self.current_result_index]
         self.shift_pressed = False
         self.movement_annotations: list[Any] = []
-        self.velocity_axis = self.figure.add_axes((0.55, 0.41, 0.12, 0.55))
 
-        self.info_axis = self.figure.add_axes((0.70, 0.43, 0.27, 0.50))
         self.info_axis.axis("off")
         self.info_text = self.info_axis.text(
             0.0,
@@ -177,12 +189,8 @@ class PseudoBendingIterationViewer:
             family=self.labels.info_font_family,
         )
 
-        # 収束履歴グラフ（走時RMS更新量と打ち切り誤差、走時RMS残差）を下部に配置します。
-        self.rms_delta_axis = self.figure.add_axes((0.07, 0.08, 0.38, 0.27))
-        self.residual_axis = self.figure.add_axes((0.54, 0.08, 0.38, 0.27))
-
-        previous_button_axis = self.figure.add_axes((0.27, 0.01, 0.11, 0.05))
-        next_button_axis = self.figure.add_axes((0.41, 0.01, 0.11, 0.05))
+        previous_button_axis = self.figure.add_axes((0.34, 0.01, 0.08, 0.04))
+        next_button_axis = self.figure.add_axes((0.43, 0.01, 0.08, 0.04))
         self.previous_button = Button(previous_button_axis, "←")
         self.next_button = Button(next_button_axis, "→")
         self.previous_button.on_clicked(self.on_previous)
@@ -237,9 +245,10 @@ class PseudoBendingIterationViewer:
         self.axis.set_ylabel(self.labels.ylabel)
         self.axis.invert_yaxis()
         self.axis.grid(True, alpha=0.3)
-        self.axis.legend(loc="upper left")
-        self._render_velocity_profile()
         self._set_axis_limits()
+        self._render_velocity_profile()
+        legend_handles, legend_labels = collect_legend_entries(self.axis, self.velocity_axis)
+        render_external_legend(self.legend_axis, legend_handles, legend_labels, title="Legend")
         self._setup_convergence_graphs()
 
     def _set_axis_limits(self) -> None:
@@ -313,37 +322,49 @@ class PseudoBendingIterationViewer:
         )
 
     def _render_velocity_profile(self) -> None:
-        self.velocity_axis.cla()
-        self.velocity_axis.grid(True, alpha=0.3)
-        self.velocity_axis.set_title(self.labels.velocity_profile_title, fontsize=11)
-        self.velocity_axis.set_xlabel(self.labels.velocity_profile_xlabel)
-        self.velocity_axis.set_yticklabels([])
-
         depths = getattr(self.result, "velocity_profile_depths", None)
         p_velocities = getattr(self.result, "p_velocity_profile", None)
         s_velocities = getattr(self.result, "s_velocity_profile", None)
         if depths is None or p_velocities is None or s_velocities is None:
+            self.velocity_axis.cla()
+            self.velocity_axis.axis("off")
             return
 
         depth_array = np.asarray(depths, dtype=np.float64)
         p_velocity_array = np.asarray(p_velocities, dtype=np.float64)
         s_velocity_array = np.asarray(s_velocities, dtype=np.float64)
-        self.velocity_axis.plot(p_velocity_array, depth_array, color="#d62728", linewidth=2.0, marker="o", label="P")
-        self.velocity_axis.plot(s_velocity_array, depth_array, color="#1f77b4", linewidth=2.0, marker="o", label="S")
-        self.velocity_axis.legend(loc="best", fontsize=9)
+        plot_velocity_profile(
+            self.velocity_axis,
+            depth_array,
+            p_velocity_array,
+            s_velocity_array,
+            title=self.labels.velocity_profile_title,
+            xlabel=self.labels.velocity_profile_xlabel,
+            use_step_plot=False,
+            y_limits=self.axis.get_ylim(),
+        )
 
     def on_key_press(self, event) -> None:
-        if event.key == "up":
-            self._switch_result(-1)
-            return
-        if event.key == "down":
-            self._switch_result(1)
-            return
-        if event.key and "shift" in event.key:
+        key = str(event.key).lower() if event.key is not None else ""
+
+        if "shift" in key:
             self.shift_pressed = True
 
+        if key == "up":
+            self._switch_result(-1)
+            return
+        if key == "down":
+            self._switch_result(1)
+            return
+        if key.endswith("left"):
+            self._move(-self._step_size(event))
+            return
+        if key.endswith("right"):
+            self._move(self._step_size(event))
+
     def on_key_release(self, event) -> None:
-        if event.key and "shift" in event.key:
+        key = str(event.key).lower() if event.key is not None else ""
+        if "shift" in key:
             self.shift_pressed = False
 
     def on_previous(self, event) -> None:
@@ -482,12 +503,10 @@ def create_iteration_figure(
         raise ValueError("at least one experiment result is required")
 
     labels = resolve_viewer_labels(normalized_results[0].in_japanese if in_japanese is None else in_japanese)
-    figure, axis = plt.subplots(figsize=(13.4, 9.5))
-    # 上部に波線ビューア、下部に収束履歴グラフを配置するためレイアウトを調整します。
-    figure.subplots_adjust(left=0.07, right=0.53, bottom=0.41, top=0.96)
+    figure, layout = create_standard_experiment_figure(figsize=(15.2, 9.2))
     viewer = PseudoBendingIterationViewer(
         figure=figure,
-        axis=axis,
+        layout=layout,
         results=normalized_results,
         labels=labels,
         number_format=normalized_results[0].number_format if number_format is None else number_format,

@@ -18,6 +18,7 @@ class RayTracingSettings(Protocol):
     update_scale_start: float
     update_scale_end: float
     convergence_tolerance: float
+    ray_tracing_convergence_mode: str
     initial_turning_depth_ratio: float
     max_point_count: int
     ray_tracing_advanced_settings: RayTracingAdvancedSettings
@@ -56,18 +57,18 @@ class RayTracingService:
                 ray_path_set.append((s, r))
         return ray_path_set
 
-    def trace_ray(self, source, receiver, phase: str, observed_travel_time: float) -> RayPath:
+    def trace_ray(self, source, receiver, phase: str, observed_travel_time: float | None = None) -> RayPath:
         """単一の震源と観測点に対して波線を 1 本計算します。"""
         return self._build_ray_tracer().create_ray(
             source,
             receiver,
             phase,
-            observed_travel_time=float(observed_travel_time),
+            observed_travel_time=None if observed_travel_time is None else float(observed_travel_time),
         )
 
     def create_rays(
         self,
-        observed_travel_time: float,
+        observed_travel_time: float | None = None,
         sources=None,
         receivers=None,
         phase: str | None = None,
@@ -116,6 +117,7 @@ class RayTracingService:
                 update_scale_start=self.settings.update_scale_start,
                 update_scale_end=self.settings.update_scale_end,
                 convergence_tolerance=self.settings.convergence_tolerance,
+                ray_tracing_convergence_mode=self.settings.ray_tracing_convergence_mode,
                 initial_turning_depth_ratio=self.settings.initial_turning_depth_ratio,
                 max_point_count=self.settings.max_point_count,
                 pseudo_bending_epsilon=self.settings.ray_tracing_advanced_settings.pseudo_bending_epsilon,

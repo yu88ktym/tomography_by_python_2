@@ -11,6 +11,9 @@ from seismic_tomography.experiments.domain_layer.pseudo_bending_simulation_param
     build_default_pseudo_bending_simulation_parameters,
     load_pseudo_bending_simulation_parameters,
 )
+from seismic_tomography.experiments.domain_layer.pseudo_bending_visualize import (
+    main as compatibility_main,
+)
 
 from seismic_tomography.experiments.domain_layer.pseudo_bending_visualizer import (
     build_demo_earth_model,
@@ -20,10 +23,15 @@ from seismic_tomography.experiments.domain_layer.pseudo_bending_visualizer impor
     build_headwave_anchor_polyline,
     build_initial_ray_path,
     build_experiment,
+    main,
     run_pseudo_bending_experiment,
 )
 
 matplotlib.use("Agg")
+
+
+def test_compatibility_entrypoint_reexports_visualizer_main() -> None:
+    assert compatibility_main is main
 
 
 def test_headwave_anchor_polyline_goes_down_across_up() -> None:
@@ -266,4 +274,58 @@ def test_iteration_figure_switches_case_with_up_down_keys() -> None:
     viewer.on_key_press(SimpleNamespace(key="up"))
 
     assert viewer.current_result_index == 0
+    plt.close(figure)
+
+
+def test_iteration_figure_moves_iterations_with_left_right_keys() -> None:
+    results = build_experiments(
+        max_iterations=5,
+        phase="P",
+        turning_depth_ratio=0.6,
+        update_scale_start=1.0,
+        update_scale_end=1.0,
+        in_japanese=True,
+        number_format="standard",
+        simulation_parameters_list=build_default_pseudo_bending_simulation_parameters()[:1],
+    )
+
+    figure = create_iteration_figure(results, in_japanese=True, number_format="standard")
+    viewer = figure._pseudo_bending_iteration_viewer
+
+    starting_index = viewer.current_index
+    assert starting_index > 0
+
+    viewer.on_key_press(SimpleNamespace(key="left"))
+    assert viewer.current_index == starting_index - 1
+
+    viewer.on_key_press(SimpleNamespace(key="right"))
+    assert viewer.current_index == starting_index
+
+    viewer.current_index = 0
+    viewer.current_iteration_indices[viewer.current_result_index] = 0
+    viewer.on_key_press(SimpleNamespace(key="shift+right"))
+    assert viewer.current_index == min(10, len(viewer.result.snapshots) - 1)
+
+    viewer.on_key_release(SimpleNamespace(key="shift"))
+    assert viewer.shift_pressed is False
+    plt.close(figure)
+
+
+def test_iteration_figure_uses_standard_visualizer_template() -> None:
+    results = build_experiments(
+        max_iterations=5,
+        phase="P",
+        turning_depth_ratio=0.6,
+        update_scale_start=1.0,
+        update_scale_end=1.0,
+        in_japanese=True,
+        number_format="standard",
+        simulation_parameters_list=build_default_pseudo_bending_simulation_parameters()[:1],
+    )
+
+    figure = create_iteration_figure(results, in_japanese=True, number_format="standard")
+    viewer = figure._pseudo_bending_iteration_viewer
+
+    assert len(figure.axes) == 8
+    assert viewer.legend_axis.get_legend() is not None
     plt.close(figure)

@@ -13,10 +13,20 @@
 - `services/inversion_service.py` はインバージョンの接続点です
 - `presenter/csv_tomography_result_presenter.py` は計算結果を CSV 群へ保存します
 
+ray tracing domain では現在、次までは実装済みです。
+
+- pseudo-bending による interior point 更新
+- 不連続面交点の挿入と固定境界ケース
+- Snell 則による境界点更新
+- 複数初期候補の独立 tracing と候補選択
+- 収束判定の mode 切替
+	- `observed_residual_delta`: observed travel time との差の更新量で打ち切る
+	- `theoretical_travel_time_delta`: 理論走時そのものの更新量で打ち切る
+
 ## 実行方法
 
 ```bash
-uv run python -m seismic_tomography.main \
+uv run python src/seismic_tomography/main.py \
 	--earth-model-csv input/earth_model.csv \
 	--sources-csv input/sources.csv \
 	--receivers-csv input/receivers.csv \
@@ -24,6 +34,7 @@ uv run python -m seismic_tomography.main \
 	--discontinuities-csv input/discontinuities.csv \
 	--output-dir output/run_001 \
 	--max-iterations 10 \
+	--ray-tracing-convergence-mode observed_residual_delta \
 	--solve-velocity \
 	--solve-hypocenters
 ```
@@ -112,7 +123,8 @@ source_id,receiver_id,travel_time,phase
 source-001,receiver-001,12.5,P
 ```
 
-pickings を使わずに ray tracing だけを行う場合は、CLI から明示的に `--phase` を指定してください。
+domain solver 自体は `theoretical_travel_time_delta` を使えば observed travel time なしでも動かせます。
+ただし main flow で pickings を省略して ray tracing だけを行う場合は、CLI から明示的に `--phase` を指定してください。
 
 ## 出力 CSV 仕様
 
@@ -131,9 +143,5 @@ settings に応じて次の CSV が出力されます。
 ## 現時点の到達点
 
 このプログラムは、CSV 入力、波線追跡、インバージョン接続、CSV 出力までの大枠は通っています。
-未実装なのは主に 2 点です。
-
-- `PseudoBendingAndSnellRayTracingFactory` の数値アルゴリズム本体
-- `InversionService` の観測方程式 solver 本体
-
-つまり、現在は「実行経路と責務分離が通っている状態」であり、今後は各数値アルゴリズムを中に実装していく段階です。
+波線追跡については step1-d までの core 実装が入り、top-level `experiments/` で検証できる状態です。
+主な未完了範囲は、Excel 制御の step3、real data sampling の step4、そして inversion solver 本体です。

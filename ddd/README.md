@@ -7,6 +7,10 @@
 
 - [domain_usecase_overview.md](domain_usecase_overview.md)
   現在の package 構成、port と adapter の関係、TomographyService を中心にした実行シーケンスをまとめています。
+- [ray_tracing_implementation_strategy.md](ray_tracing_implementation_strategy.md)
+  波線追跡機能を中心に、current 実装、ray tracing アルゴリズム、experiments を使った確認工程、step1-step4 の拡張ロードマップをまとめています。
+- [experiments_overview.md](experiments_overview.md)
+  `src/seismic_tomography/experiments` と top-level `experiments/` の役割分担、各実験プログラムの状態、貼り付け可能な実行コマンドをまとめています。
 - [earth_model_api.md](earth_model_api.md)
   現行 EarthModel 実装の API リファレンスです。
   1 次元速度モデル、3 次元速度グリッド、不連続面、層補正がどのように組み合わされているかを整理しています。
@@ -16,8 +20,10 @@
 ## 読み順
 
 1. まず [domain_usecase_overview.md](domain_usecase_overview.md) で全体フローを確認する
-2. 次に [earth_model_api.md](earth_model_api.md) で EarthModel の問い合わせ API を把握する
-3. 最後に [domain_layer_reference.md](domain_layer_reference.md) で個別のドメインクラスを確認する
+2. 次に [ray_tracing_implementation_strategy.md](ray_tracing_implementation_strategy.md) で波線追跡の current 実装と roadmap を確認する
+3. その後 [experiments_overview.md](experiments_overview.md) で experiments の確認動線と実行入口を確認する
+4. 次に [earth_model_api.md](earth_model_api.md) で EarthModel の問い合わせ API を把握する
+5. 最後に [domain_layer_reference.md](domain_layer_reference.md) で個別のドメインクラスを確認する
 
 ## この資料が前提にしている現状
 

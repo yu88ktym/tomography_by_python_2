@@ -4,12 +4,18 @@ from time import perf_counter
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.optimize import minimize_scalar
 
 from seismic_tomography.advanced_settings import RayTracingAdvancedSettings
 from seismic_tomography.domain.earth_model.earth_model import EarthModel
 from seismic_tomography.domain.models import Point3
 from seismic_tomography.domain.ray_path import RayPath
-from seismic_tomography.settings import Settings
+from seismic_tomography.settings import (
+    OBSERVED_RESIDUAL_DELTA_CONVERGENCE,
+    Settings,
+    THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE,
+    normalize_ray_tracing_convergence_mode,
+)
 
 Path3 = NDArray[np.float64]
 
@@ -71,6 +77,19 @@ def build_headwave_initial_ray_path(
     )
 
 
+def copy_ray_path(ray_path: RayPath) -> RayPath:
+    return RayPath(
+        phase=ray_path.phase,
+        receiver=ray_path.receiver.copy(),
+        source=ray_path.source.copy(),
+        discontinuity_cross_index=None
+        if ray_path.discontinuity_cross_index is None
+        else ray_path.discontinuity_cross_index.copy(),
+        ray_path=ray_path.ray_path.copy(),
+        travel_time=ray_path.travel_time,
+    )
+
+
 @dataclass(slots=True)
 class PseudoBendingIterationDiagnostic:
     iteration: int
@@ -84,6 +103,10 @@ class PseudoBendingIterationDiagnostic:
     added_middle_points: bool
     update_scale: float
     subdivision_count: int
+    theoretical_travel_time: float = np.nan
+    observed_travel_time: float = np.nan
+    objective_residual: float = np.nan
+    convergence_mode: str = OBSERVED_RESIDUAL_DELTA_CONVERGENCE
 
 class RayTracingFactory(ABC):
     """
@@ -102,7 +125,7 @@ class RayTracingFactory(ABC):
         start_point: Point3,
         end_point: Point3,
         phase: str,
-        observed_travel_time: float,
+        observed_travel_time: float | None,
     ) -> RayPath:
         """settingsで指定されたアルゴリズムに基づいて、地震波の経路を計算するためのメソッドです。"""
         ...
@@ -124,6 +147,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         update_scale_start: float = _DEFAULT_SETTINGS.update_scale_start,
         update_scale_end: float = _DEFAULT_SETTINGS.update_scale_end,
         convergence_tolerance: float = _DEFAULT_SETTINGS.convergence_tolerance,
+        ray_tracing_convergence_mode: str = _DEFAULT_SETTINGS.ray_tracing_convergence_mode,
         initial_turning_depth_ratio: float = _DEFAULT_SETTINGS.initial_turning_depth_ratio,
         max_point_count: int = _DEFAULT_SETTINGS.max_point_count,
         pseudo_bending_epsilon: float = _DEFAULT_RAY_TRACING_ADVANCED_SETTINGS.pseudo_bending_epsilon,
@@ -133,6 +157,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         self.update_scale_start = self._validate_update_scale(update_scale_start, "update_scale_start")
         self.update_scale_end = self._validate_update_scale(update_scale_end, "update_scale_end")
         self.convergence_tolerance = self._validate_positive_scalar(convergence_tolerance, "convergence_tolerance")
+        self.ray_tracing_convergence_mode = self._validate_convergence_mode(ray_tracing_convergence_mode)
         self.initial_turning_depth_ratio = self._validate_turning_depth_ratio(initial_turning_depth_ratio)
         self.max_point_count = self._validate_max_point_count(max_point_count)
         self.pseudo_bending_epsilon = self._validate_positive_scalar(
@@ -147,6 +172,8 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         self.last_residual_delta = np.inf
         self.last_relative_residual_delta = np.inf
         self.last_added_middle_points = False
+        self.last_theoretical_travel_time = np.inf
+        self.last_objective_residual = np.inf
         self._last_insert_segment_mask: NDArray[np.bool_] | None = None
     
     def create_ray(
@@ -154,40 +181,53 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         start_point: Point3,
         end_point: Point3,
         phase: str,
-        observed_travel_time: float,
+        observed_travel_time: float | None,
     ) -> RayPath:
         """
         地震波線の最小経路を計算するためのアルゴリズムを実装します。
         """
-        # 観測走時が目的関数の基準値なので、未指定は受け付けません。
-        if not np.isfinite(float(observed_travel_time)):
-            raise ValueError("observed_travel_time must be a finite number")
+        normalized_observed_travel_time = self._normalize_observed_travel_time(observed_travel_time)
 
-        self.convergence = False
-        self.last_update_scale = self.update_scale_start
-        ray_path = build_headwave_initial_ray_path(
+        seed_ray_path = build_headwave_initial_ray_path(
             source_point=start_point,
             receiver_point=end_point,
             phase=phase,
             earth_model=self.earth_model,
             turning_depth_ratio=self.initial_turning_depth_ratio,
         )
-        self._add_discontinuities_cross_point(ray_path)
-        self.iterate_ray_path(ray_path, observed_travel_time=observed_travel_time)
-        ray_path.cal_travel_time(self.earth_model)
+        ray_path, _ = self.create_ray_from_seed(
+            seed_ray_path,
+            observed_travel_time=normalized_observed_travel_time,
+        )
         return ray_path
+
+    def create_ray_from_seed(
+        self,
+        initial_ray_path: RayPath,
+        observed_travel_time: float | None = None,
+    ) -> tuple[RayPath, tuple[PseudoBendingIterationDiagnostic, ...]]:
+        normalized_observed_travel_time = self._normalize_observed_travel_time(observed_travel_time)
+
+        ray_path = copy_ray_path(initial_ray_path)
+        self.convergence = False
+        self.last_update_scale = self.update_scale_start
+        self._add_discontinuities_cross_point(ray_path)
+        diagnostics = tuple(self.iterate_ray_path(ray_path, observed_travel_time=normalized_observed_travel_time))
+        ray_path.cal_travel_time(self.earth_model)
+        return ray_path, diagnostics
 
     def iterate_ray_path(
         self,
         ray_path: RayPath,
-        observed_travel_time: float,
+        observed_travel_time: float | None = None,
     ) -> list[PseudoBendingIterationDiagnostic]:
         """収束または安全上限到達まで pseudo-bending を実行し、各反復の診断情報を返します。
 
-        収束判定は「走時 RMS の更新量 <= convergence_tolerance」を使用します。
+        収束判定は settings で選んだ mode に従い、
+        observed_residual_delta では |T - Tobs| の更新量、
+        theoretical_travel_time_delta では T 自体の更新量を使います。
         """
-        if not np.isfinite(float(observed_travel_time)):
-            raise ValueError("observed_travel_time must be a finite number")
+        normalized_observed_travel_time = self._normalize_observed_travel_time(observed_travel_time)
 
         self.convergence = False
         self.last_update_scale = self.update_scale_start
@@ -195,58 +235,70 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         self.last_residual_delta = np.inf
         self.last_relative_residual_delta = np.inf
         self.last_added_middle_points = False
+        self.last_theoretical_travel_time = np.inf
+        self.last_objective_residual = np.inf
         self._last_insert_segment_mask = None
         diagnostics: list[PseudoBendingIterationDiagnostic] = []
-        previous_residual: float | None = None
+        previous_metric: float | None = None
         started_at = perf_counter()
 
         for iteration in range(self.max_iterations):
-            previous_iteration_residual = previous_residual
+            previous_iteration_metric = previous_metric
             previous_path = ray_path.ray_path.copy()
             self._snell_law(ray_path)
             self._pseudo_bending(ray_path, iteration_index=iteration)
-            # 反復ごとの目的関数は常に走時 RMS として評価します。
-            residual = self._travel_time_rms_residual(
+            convergence_metric, theoretical_travel_time, objective_residual = self._evaluate_iteration_metrics(
                 ray_path=ray_path,
-                observed_travel_time=observed_travel_time,
+                observed_travel_time=normalized_observed_travel_time,
+            )
+            residual_delta = (
+                np.inf if previous_iteration_metric is None else abs(previous_iteration_metric - convergence_metric)
             )
 
             previous_ray_path_for_display = previous_path.copy()
             added_middle_points = False
-            if self._should_add_middle_points(ray_path, iteration_number=iteration + 1, residual=residual):
+            if self._should_add_middle_points(
+                ray_path,
+                iteration_number=iteration + 1,
+                convergence_metric=convergence_metric,
+                convergence_metric_delta=residual_delta,
+            ):
                 added_middle_points = self._add_middle_points(ray_path)
                 if added_middle_points:
                     previous_ray_path_for_display = self._align_previous_path_for_inserted_midpoints(
                         previous_path=previous_path,
                         current_path=ray_path.ray_path,
                     )
-                    residual = self._travel_time_rms_residual(
+                    convergence_metric, theoretical_travel_time, objective_residual = self._evaluate_iteration_metrics(
                         ray_path=ray_path,
-                        observed_travel_time=observed_travel_time,
+                        observed_travel_time=normalized_observed_travel_time,
                     )
-                    previous_residual = None
+                    previous_metric = None
                 else:
-                    previous_residual = residual
+                    previous_metric = convergence_metric
             else:
-                previous_residual = residual
+                previous_metric = convergence_metric
 
-            # 収束判定に使う主指標は、RMS 値そのものではなく前回からの更新量です。
+            # 収束判定に使う主指標は mode ごとに変わりますが、
+            # 実際の打ち切りは常に「主指標の前回からの更新量」で判定します。
             residual_delta = (
-                np.inf if previous_iteration_residual is None else abs(previous_iteration_residual - residual)
+                np.inf if previous_iteration_metric is None else abs(previous_iteration_metric - convergence_metric)
             )
-            relative_residual_delta = self._relative_residual_delta(previous_iteration_residual, residual)
+            relative_residual_delta = self._relative_residual_delta(previous_iteration_metric, convergence_metric)
             self.convergence = bool(residual_delta <= self.convergence_tolerance)
 
-            self.last_residual = residual
+            self.last_residual = convergence_metric
             self.last_residual_delta = residual_delta
             self.last_relative_residual_delta = relative_residual_delta
             self.last_added_middle_points = added_middle_points
+            self.last_theoretical_travel_time = theoretical_travel_time
+            self.last_objective_residual = objective_residual
             diagnostics.append(
                 PseudoBendingIterationDiagnostic(
                     iteration=iteration + 1,
                     ray_path=ray_path.ray_path.copy(),
                     previous_ray_path_for_display=previous_ray_path_for_display,
-                    residual=residual,
+                    residual=convergence_metric,
                     residual_delta=residual_delta,
                     relative_residual_delta=relative_residual_delta,
                     convergence_tolerance=self.convergence_tolerance,
@@ -254,6 +306,12 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
                     added_middle_points=added_middle_points,
                     update_scale=self.last_update_scale,
                     subdivision_count=ray_path.N - 1,
+                    theoretical_travel_time=theoretical_travel_time,
+                    observed_travel_time=np.nan
+                    if normalized_observed_travel_time is None
+                    else float(normalized_observed_travel_time),
+                    objective_residual=objective_residual,
+                    convergence_mode=self.ray_tracing_convergence_mode,
                 )
             )
             if self._check_convergence():
@@ -268,7 +326,115 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         """
         Snellの法則を適用して、波線全体のうち地震波不連続面上に位置している波線の屈折を計算します
         """
-        pass
+        if ray_path.discontinuity_cross_index is None or ray_path.M == 0:
+            return
+
+        updated_path = ray_path.ray_path.copy()
+        for boundary_index in np.asarray(ray_path.discontinuity_cross_index, dtype=np.int64):
+            updated_point = self._update_boundary_point_by_snell(
+                path=updated_path,
+                boundary_index=int(boundary_index),
+                phase=ray_path.phase,
+            )
+            if updated_point is None:
+                continue
+            updated_path[boundary_index] = updated_point
+
+        if np.all(np.isfinite(updated_path)):
+            ray_path.update_path(updated_path)
+
+    def _update_boundary_point_by_snell(
+        self,
+        path: Path3,
+        boundary_index: int,
+        phase: str,
+    ) -> NDArray[np.float64] | None:
+        if boundary_index <= 0 or boundary_index >= path.shape[0] - 1:
+            return None
+
+        previous_point = path[boundary_index - 1]
+        current_point = path[boundary_index]
+        next_point = path[boundary_index + 1]
+        surface = self._closest_discontinuity_surface(current_point)
+        if surface is None:
+            return None
+
+        previous_side = self._point_side_against_surface(previous_point, surface)
+        next_side = self._point_side_against_surface(next_point, surface)
+        if previous_side == 0 or next_side == 0 or previous_side == next_side:
+            return None
+
+        horizontal_start = previous_point[:2]
+        horizontal_end = next_point[:2]
+        horizontal_direction = horizontal_end - horizontal_start
+        horizontal_length_sq = float(np.dot(horizontal_direction, horizontal_direction))
+        if horizontal_length_sq <= self.pseudo_bending_epsilon:
+            return None
+
+        current_parameter = float(
+            np.clip(
+                np.dot(current_point[:2] - horizontal_start, horizontal_direction) / horizontal_length_sq,
+                0.0,
+                1.0,
+            )
+        )
+
+        def objective(parameter: float) -> float:
+            candidate_point = self._boundary_point_on_surface(surface, horizontal_start + horizontal_direction * parameter)
+            local_ray_path = RayPath(
+                phase=phase,
+                receiver=previous_point.copy(),
+                source=next_point.copy(),
+                discontinuity_cross_index=np.array([1], dtype=np.int64),
+                ray_path=np.vstack((previous_point, candidate_point, next_point)),
+            )
+            return local_ray_path.cal_travel_time(self.earth_model)
+
+        current_time = objective(current_parameter)
+        result = minimize_scalar(
+            objective,
+            bounds=(0.0, 1.0),
+            method="bounded",
+            options={"xatol": 1.0e-5},
+        )
+        if not result.success or not np.isfinite(result.fun):
+            return None
+        if np.isfinite(current_time) and result.fun >= current_time - self.pseudo_bending_epsilon:
+            return current_point.copy()
+
+        return self._boundary_point_on_surface(
+            surface,
+            horizontal_start + horizontal_direction * float(np.clip(result.x, 0.0, 1.0)),
+        )
+
+    def _closest_discontinuity_surface(self, point: NDArray[np.float64]):
+        if not self.earth_model.discontinuities:
+            return None
+
+        closest_surface = None
+        closest_distance = np.inf
+        for surface in self.earth_model.discontinuities:
+            distance = abs(float(point[2] - surface.depth_at(point[:2])))
+            if distance < closest_distance:
+                closest_distance = distance
+                closest_surface = surface
+        return closest_surface
+
+    def _point_side_against_surface(self, point: NDArray[np.float64], surface) -> int:
+        signed_distance = float(point[2] - surface.depth_at(point[:2]))
+        if abs(signed_distance) <= max(self.pseudo_bending_epsilon, 1.0e-9):
+            return 0
+        return -1 if signed_distance < 0.0 else 1
+
+    def _boundary_point_on_surface(
+        self,
+        surface,
+        horizontal_point: NDArray[np.float64],
+    ) -> NDArray[np.float64]:
+        candidate = np.empty(3, dtype=np.float64)
+        candidate[:2] = np.asarray(horizontal_point, dtype=np.float64)
+        candidate[2] = surface.depth_at(candidate[:2])
+        return candidate
     
     def _pseudo_bending(self, ray_path: RayPath, iteration_index: int = 0) -> float:
         """
@@ -311,7 +477,115 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         モデルに登録された地震波不連続面との交点を追加するためのメソッドです。
         具体的な実装はここに記述します。
         """
-        pass
+        if ray_path.N < 2 or not self.earth_model.discontinuities:
+            ray_path.update_discontinuity_cross_index(None)
+            return
+
+        path = ray_path.ray_path
+        rebuilt_points: list[NDArray[np.float64]] = [path[0].copy()]
+        discontinuity_indices: list[int] = []
+
+        for segment_index in range(path.shape[0] - 1):
+            start_point = path[segment_index]
+            end_point = path[segment_index + 1]
+            crossings = self._segment_discontinuity_crossings(start_point, end_point)
+
+            for parameter, crossing_point in crossings:
+                # 交点が既存の頂点と一致する場合は重複追加せず、その頂点番号だけを固定点として記録します。
+                if parameter <= self.pseudo_bending_epsilon:
+                    self._append_discontinuity_index(discontinuity_indices, len(rebuilt_points) - 1)
+                    continue
+
+                if parameter >= 1.0 - self.pseudo_bending_epsilon:
+                    continue
+
+                if np.allclose(crossing_point, rebuilt_points[-1], atol=self.pseudo_bending_epsilon, rtol=0.0):
+                    self._append_discontinuity_index(discontinuity_indices, len(rebuilt_points) - 1)
+                    continue
+
+                rebuilt_points.append(crossing_point)
+                self._append_discontinuity_index(discontinuity_indices, len(rebuilt_points) - 1)
+
+            rebuilt_points.append(end_point.copy())
+
+            if any(parameter >= 1.0 - self.pseudo_bending_epsilon for parameter, _ in crossings):
+                self._append_discontinuity_index(discontinuity_indices, len(rebuilt_points) - 1)
+
+        ray_path.update_path(np.vstack(rebuilt_points))
+        ray_path.update_discontinuity_cross_index(
+            None if not discontinuity_indices else np.asarray(discontinuity_indices, dtype=np.int64)
+        )
+
+    def _segment_discontinuity_crossings(
+        self,
+        start_point: NDArray[np.float64],
+        end_point: NDArray[np.float64],
+    ) -> list[tuple[float, NDArray[np.float64]]]:
+        """1 セグメント上の全不連続面交点を、経路順に返します。"""
+        crossings: list[tuple[float, NDArray[np.float64]]] = []
+
+        for surface in self.earth_model.discontinuities:
+            parameter = self._intersection_parameter_with_surface(start_point, end_point, surface)
+            if parameter is None:
+                continue
+
+            crossing_point = start_point + (end_point - start_point) * parameter
+            crossing_point = np.asarray(crossing_point, dtype=np.float64)
+            crossing_point[2] = surface.depth_at(crossing_point[:2])
+            crossings.append((parameter, crossing_point))
+
+        crossings.sort(key=lambda item: item[0])
+        return crossings
+
+    def _intersection_parameter_with_surface(
+        self,
+        start_point: NDArray[np.float64],
+        end_point: NDArray[np.float64],
+        surface,
+    ) -> float | None:
+        """セグメントと 1 つの不連続面の交差位置を、区間 [0, 1] の比率で返します。"""
+        tolerance = self.pseudo_bending_epsilon
+        segment_vector = end_point - start_point
+
+        start_signed_distance = start_point[2] - surface.depth_at(start_point[:2])
+        end_signed_distance = end_point[2] - surface.depth_at(end_point[:2])
+
+        if abs(start_signed_distance) <= tolerance and abs(end_signed_distance) <= tolerance:
+            return None
+        if abs(start_signed_distance) <= tolerance:
+            return 0.0
+        if abs(end_signed_distance) <= tolerance:
+            return 1.0
+        if start_signed_distance * end_signed_distance > 0.0:
+            return None
+
+        lower_parameter = 0.0
+        upper_parameter = 1.0
+        lower_signed_distance = start_signed_distance
+        upper_signed_distance = end_signed_distance
+
+        for _ in range(48):
+            middle_parameter = 0.5 * (lower_parameter + upper_parameter)
+            middle_point = start_point + segment_vector * middle_parameter
+            middle_signed_distance = middle_point[2] - surface.depth_at(middle_point[:2])
+
+            if abs(middle_signed_distance) <= tolerance:
+                return middle_parameter
+
+            if lower_signed_distance * middle_signed_distance <= 0.0:
+                upper_parameter = middle_parameter
+                upper_signed_distance = middle_signed_distance
+            else:
+                lower_parameter = middle_parameter
+                lower_signed_distance = middle_signed_distance
+
+        if abs(upper_signed_distance) < abs(lower_signed_distance):
+            return upper_parameter
+        return lower_parameter
+
+    def _append_discontinuity_index(self, discontinuity_indices: list[int], index: int) -> None:
+        if not discontinuity_indices or discontinuity_indices[-1] != index:
+            discontinuity_indices.append(index)
 
     def _add_middle_points(self, ray_path: RayPath) -> bool:
         """各セグメントの中点を追加し、以後に更新可能な点を増やします。"""
@@ -361,13 +635,33 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         if ray_path.discontinuity_cross_index is None:
             return insertable
 
+        path = ray_path.ray_path
         discontinuity_indices = np.asarray(ray_path.discontinuity_cross_index, dtype=np.int64)
-        left_blocked = discontinuity_indices - 1
-        left_blocked = left_blocked[left_blocked >= 0]
-        right_blocked = discontinuity_indices[discontinuity_indices < segment_count]
-        blocked_segments = np.unique(np.concatenate((left_blocked, right_blocked)))
-        insertable[blocked_segments] = False
+        left_vertex_indices = np.arange(segment_count, dtype=np.int64)
+        right_vertex_indices = left_vertex_indices + 1
+        left_is_discontinuity = np.isin(left_vertex_indices, discontinuity_indices)
+        right_is_discontinuity = np.isin(right_vertex_indices, discontinuity_indices)
+        shared_discontinuity_segments = np.flatnonzero(left_is_discontinuity & right_is_discontinuity)
+        for segment_index in shared_discontinuity_segments:
+            if self._segment_runs_along_discontinuity_surface(path[segment_index], path[segment_index + 1]):
+                insertable[segment_index] = False
         return insertable
+
+    def _segment_runs_along_discontinuity_surface(
+        self,
+        start_point: NDArray[np.float64],
+        end_point: NDArray[np.float64],
+    ) -> bool:
+        tolerance = max(self.pseudo_bending_epsilon * 100.0, 1.0e-9)
+        for surface in self.earth_model.discontinuities:
+            start_depth = surface.depth_at(start_point[:2])
+            end_depth = surface.depth_at(end_point[:2])
+            if abs(float(start_point[2]) - start_depth) > tolerance:
+                continue
+            if abs(float(end_point[2]) - end_depth) > tolerance:
+                continue
+            return True
+        return False
 
     def _movable_point_mask(self, ray_path: RayPath) -> NDArray[np.bool_]:
         interior_indices = np.arange(1, ray_path.N - 1, dtype=np.int64)
@@ -464,15 +758,40 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         self,
         ray_path: RayPath,
         iteration_number: int,
-        residual: float,
+        convergence_metric: float,
+        convergence_metric_delta: float,
     ) -> bool:
-        if residual <= self.convergence_tolerance:
-            return False
+        if self.ray_tracing_convergence_mode == OBSERVED_RESIDUAL_DELTA_CONVERGENCE:
+            if convergence_metric <= self.convergence_tolerance:
+                return False
+        else:
+            if np.isfinite(convergence_metric_delta) and convergence_metric_delta <= self.convergence_tolerance:
+                return False
         if iteration_number <= 1:
             return False
         if iteration_number % 2 != 0:
             return False
         return (ray_path.N + int(np.sum(self._insertable_segment_mask(ray_path)))) <= self.max_point_count
+
+    def _evaluate_iteration_metrics(
+        self,
+        ray_path: RayPath,
+        observed_travel_time: float | None,
+    ) -> tuple[float, float, float]:
+        theoretical_travel_time = ray_path.cal_travel_time(self.earth_model)
+        objective_residual = self._objective_residual(theoretical_travel_time, observed_travel_time)
+        if self.ray_tracing_convergence_mode == OBSERVED_RESIDUAL_DELTA_CONVERGENCE:
+            return objective_residual, theoretical_travel_time, objective_residual
+        return theoretical_travel_time, theoretical_travel_time, objective_residual
+
+    def _objective_residual(
+        self,
+        theoretical_travel_time: float,
+        observed_travel_time: float | None,
+    ) -> float:
+        if observed_travel_time is None:
+            return np.nan
+        return self._travel_time_rms(theoretical_travel_time, observed_travel_time)
 
     def _align_previous_path_for_inserted_midpoints(
         self,
@@ -533,6 +852,21 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         if not np.isfinite(scalar) or scalar <= 0.0:
             raise ValueError(f"{parameter_name} must be a positive finite number")
         return scalar
+
+    def _validate_convergence_mode(self, value: str) -> str:
+        return normalize_ray_tracing_convergence_mode(value)
+
+    def _normalize_observed_travel_time(self, observed_travel_time: float | None) -> float | None:
+        if observed_travel_time is None:
+            if self.ray_tracing_convergence_mode == OBSERVED_RESIDUAL_DELTA_CONVERGENCE:
+                raise ValueError(
+                    "observed_travel_time must be provided when ray_tracing_convergence_mode is observed_residual_delta"
+                )
+            return None
+        value = float(observed_travel_time)
+        if not np.isfinite(value):
+            raise ValueError("observed_travel_time must be a finite number")
+        return value
 
     def _validate_non_negative_scalar(self, value: float, parameter_name: str) -> float:
         scalar = float(value)

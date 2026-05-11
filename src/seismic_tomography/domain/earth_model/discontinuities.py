@@ -26,7 +26,11 @@ class DiscontinuitySurface(ABC):
 
     @abstractmethod
     def representative_depth(self) -> float:
-        """面の並び順決定などに使う代表深さを返します."""
+        """
+        面の並び順決定などに使う代表深さを返します.
+        例えば、深さが一定の面ならその深さを返し、
+        グリッド定義の面なら全体の平均深さを返すなどの実装が考えられます。
+        """
         ...
 
 

@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tomography-by-python.local/schemas/ray-tracing-case.schema.json",
+  "title": "RayTracingCase",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "case_id",
+    "phase",
+    "source",
+    "receiver",
+    "velocity_model",
+    "discontinuities",
+    "observed_travel_time",
+    "solver"
+  ],
+  "properties": {
+    "case_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "phase": {
+      "type": "string",
+      "enum": ["P", "S"]
+    },
+    "source": {
+      "$ref": "#/$defs/point3"
+    },
+    "receiver": {
+      "$ref": "#/$defs/point3"
+    },
+    "velocity_model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["layers"],
+      "properties": {
+        "layers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/velocityLayer"
+          }
+        }
+      }
+    },
+    "discontinuities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/discontinuity"
+      }
+    },
+    "observed_travel_time": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "solver": {
+      "$ref": "#/$defs/solver"
+    }
+  },
+  "$defs": {
+    "point3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["colatitude", "longitude", "depth"],
+      "properties": {
+        "colatitude": {"type": "number"},
+        "longitude": {"type": "number"},
+        "depth": {"type": "number", "minimum": 0}
+      }
+    },
+    "velocityLayer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["depth_top", "depth_bottom", "vp", "vs"],
+      "properties": {
+        "depth_top": {"type": "number", "minimum": 0},
+        "depth_bottom": {"type": "number", "exclusiveMinimum": 0},
+        "vp": {"type": "number", "exclusiveMinimum": 0},
+        "vs": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "discontinuity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["depth"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "depth": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "solver": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_iterations",
+        "update_scale_start",
+        "update_scale_end",
+        "convergence_tolerance",
+        "ray_tracing_convergence_mode",
+        "initial_turning_depth_ratio",
+        "max_point_count",
+        "pseudo_bending_epsilon",
+        "pseudo_bending_fixed_point_steps"
+      ],
+      "properties": {
+        "max_iterations": {"type": "integer", "minimum": 1},
+        "update_scale_start": {"type": "number", "exclusiveMinimum": 0},
+        "update_scale_end": {"type": "number", "exclusiveMinimum": 0},
+        "convergence_tolerance": {"type": "number", "exclusiveMinimum": 0},
+        "ray_tracing_convergence_mode": {
+          "type": "string",
+          "enum": ["observed_residual_delta", "theoretical_travel_time_delta"]
+        },
+        "initial_turning_depth_ratio": {"type": "number", "minimum": 0, "maximum": 1},
+        "max_point_count": {"type": "integer", "minimum": 4},
+        "pseudo_bending_epsilon": {"type": "number", "exclusiveMinimum": 0},
+        "pseudo_bending_fixed_point_steps": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

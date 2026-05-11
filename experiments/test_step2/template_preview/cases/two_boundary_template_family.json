@@ -1,0 +1,62 @@
+{
+  "case_id": "two_boundary_template_family",
+  "phase": "P",
+  "source": {
+    "colatitude": 12.0,
+    "longitude": 0.0,
+    "depth": 10.0
+  },
+  "receiver": {
+    "colatitude": 0.0,
+    "longitude": 0.0,
+    "depth": 0.0
+  },
+  "velocity_model": {
+    "layers": [
+      {
+        "depth_top": 0.0,
+        "depth_bottom": 15.0,
+        "vp": 5.3,
+        "vs": 3.0
+      },
+      {
+        "depth_top": 15.0,
+        "depth_bottom": 35.0,
+        "vp": 5.8,
+        "vs": 3.4
+      },
+      {
+        "depth_top": 35.0,
+        "depth_bottom": 120.0,
+        "vp": 7.7,
+        "vs": 4.4
+      }
+    ]
+  },
+  "discontinuities": [
+    {
+      "name": "conrad",
+      "depth": 15.0
+    },
+    {
+      "name": "moho",
+      "depth": 35.0
+    }
+  ],
+  "template_rules": [
+    {
+      "name": "P direct",
+      "template_kind": "direct"
+    },
+    {
+      "name": "P via Conrad",
+      "template_kind": "layer_dive",
+      "target_discontinuity_name": "conrad"
+    },
+    {
+      "name": "P via Moho",
+      "template_kind": "layer_dive",
+      "target_discontinuity_name": "moho"
+    }
+  ]
+}

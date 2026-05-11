@@ -10,7 +10,11 @@ from seismic_tomography.infra.csv_ports import (
 )
 from seismic_tomography.presenter.csv_tomography_result_presenter import CSVTomographyResultPresenter
 from seismic_tomography.services.tomography_service import TomographyService
-from seismic_tomography.settings import Settings
+from seismic_tomography.settings import (
+    OBSERVED_RESIDUAL_DELTA_CONVERGENCE,
+    Settings,
+    THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE,
+)
 
 
 def build_argument_parser() -> ArgumentParser:
@@ -25,6 +29,11 @@ def build_argument_parser() -> ArgumentParser:
     parser.add_argument("--output-dir", default="output")
     parser.add_argument("--phase")
     parser.add_argument("--ray-solver-algorithm", default=None)
+    parser.add_argument(
+        "--ray-tracing-convergence-mode",
+        choices=(OBSERVED_RESIDUAL_DELTA_CONVERGENCE, THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE),
+        default=None,
+    )
     parser.add_argument("--inversion-algorithm", default=None)
     parser.add_argument("--solve-velocity", dest="solve_velocity", action="store_true", default=None)
     parser.add_argument("--no-solve-velocity", dest="solve_velocity", action="store_false")
@@ -36,6 +45,7 @@ def build_argument_parser() -> ArgumentParser:
     parser.set_defaults(
         phase=default_settings.phase,
         ray_solver_algorithm=None,
+        ray_tracing_convergence_mode=None,
         inversion_algorithm=None,
         solve_velocity=None,
         solve_hypocenters=None,
@@ -58,6 +68,8 @@ def build_settings_from_args(args: Namespace) -> Settings:
         settings_kwargs["solve_hypocenters"] = args.solve_hypocenters
     if args.ray_solver_algorithm is not None:
         settings_kwargs["ray_solver_algorithm"] = args.ray_solver_algorithm
+    if args.ray_tracing_convergence_mode is not None:
+        settings_kwargs["ray_tracing_convergence_mode"] = args.ray_tracing_convergence_mode
     if args.inversion_algorithm is not None:
         settings_kwargs["inversion_algorithm"] = args.inversion_algorithm
     if args.max_iterations is not None:

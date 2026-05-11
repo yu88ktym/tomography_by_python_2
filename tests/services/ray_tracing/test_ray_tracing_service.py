@@ -10,6 +10,7 @@ from seismic_tomography.domain.ray_tracing.ray_tracing_factory import (
     PseudoBendingAndSnellRayTracingFactory,
     RayTracingFactory,
 )
+from seismic_tomography.settings import THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE
 from seismic_tomography.settings import Settings
 from seismic_tomography.services.ray_tracing_service import RayTracingService
 
@@ -21,6 +22,7 @@ def build_settings(
     update_scale_start: float = 1.2,
     update_scale_end: float = 1.0,
     convergence_tolerance: float = 1.0e-1,
+    ray_tracing_convergence_mode: str = "observed_residual_delta",
     initial_turning_depth_ratio: float = 0.6,
     max_point_count: int = 198,
     pseudo_bending_epsilon: float = 1.0e-12,
@@ -33,6 +35,7 @@ def build_settings(
         update_scale_start=update_scale_start,
         update_scale_end=update_scale_end,
         convergence_tolerance=convergence_tolerance,
+        ray_tracing_convergence_mode=ray_tracing_convergence_mode,
         initial_turning_depth_ratio=initial_turning_depth_ratio,
         max_point_count=max_point_count,
         ray_tracing_advanced_settings=RayTracingAdvancedSettings(
@@ -135,7 +138,7 @@ def test_trace_ray_forwards_observed_travel_time_to_solver() -> None:
             super().__init__(earth_model=earth_model, max_iterations=1)
             self.last_observed_travel_time: float | None = None
 
-        def create_ray(self, start_point, end_point, phase: str, observed_travel_time: float) -> RayPath:
+        def create_ray(self, start_point, end_point, phase: str, observed_travel_time: float | None) -> RayPath:
             self.last_observed_travel_time = observed_travel_time
             return RayPath.from_endpoints(source=start_point, receiver=end_point, phase=phase)
 
@@ -158,12 +161,43 @@ def test_trace_ray_forwards_observed_travel_time_to_solver() -> None:
     assert spy_solver.last_observed_travel_time == pytest.approx(12.5)
 
 
+def test_trace_ray_allows_missing_observed_travel_time_in_theoretical_mode() -> None:
+    class SpyRaySolver(RayTracingFactory):
+        def __init__(self, earth_model: EarthModel):
+            super().__init__(earth_model=earth_model, max_iterations=1)
+            self.last_observed_travel_time = "not called"
+
+        def create_ray(self, start_point, end_point, phase: str, observed_travel_time: float | None) -> RayPath:
+            self.last_observed_travel_time = observed_travel_time
+            return RayPath.from_endpoints(source=start_point, receiver=end_point, phase=phase)
+
+    spy_solver = SpyRaySolver(build_earth_model())
+    service = RayTracingService(
+        earth_model=build_earth_model(),
+        ray_solver=spy_solver,
+        sources=[],
+        receivers=[],
+        settings=build_settings(ray_tracing_convergence_mode=THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE),
+    )
+
+    ray_path = service.trace_ray(
+        source=np.array([10.0, 20.0, 300.0]),
+        receiver=np.array([11.0, 21.0, 0.0]),
+        phase="P",
+        observed_travel_time=None,
+    )
+
+    assert isinstance(ray_path, RayPath)
+    assert spy_solver.last_observed_travel_time is None
+
+
 def test_build_ray_tracer_uses_ray_tracing_constants_from_settings() -> None:
     settings = Settings(
         max_iterations=7,
         update_scale_start=0.8,
         update_scale_end=0.6,
         convergence_tolerance=1.0e-4,
+        ray_tracing_convergence_mode=THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE,
         initial_turning_depth_ratio=0.4,
         max_point_count=32,
         ray_tracing_advanced_settings=RayTracingAdvancedSettings(
@@ -186,6 +220,7 @@ def test_build_ray_tracer_uses_ray_tracing_constants_from_settings() -> None:
     assert tracer.update_scale_start == pytest.approx(0.8)
     assert tracer.update_scale_end == pytest.approx(0.6)
     assert tracer.convergence_tolerance == pytest.approx(1.0e-4)
+    assert tracer.ray_tracing_convergence_mode == THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE
     assert tracer.initial_turning_depth_ratio == pytest.approx(0.4)
     assert tracer.max_point_count == 32
     assert tracer.pseudo_bending_epsilon == pytest.approx(1.0e-10)

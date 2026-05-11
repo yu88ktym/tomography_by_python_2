@@ -1,9 +1,10 @@
 import numpy as np
 import pytest
 
-from seismic_tomography.domain.earth_model.earth_model import EarthModel
+from seismic_tomography.domain.earth_model.earth_model import EarthModel, FixedDepthDiscontinuity
 from seismic_tomography.domain.ray_path import RayPath
 from seismic_tomography.domain.ray_tracing.ray_tracing_factory import PseudoBendingAndSnellRayTracingFactory
+from seismic_tomography.settings import THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE
 
 
 def _scalar_pseudo_bending_step(
@@ -202,11 +203,195 @@ def test_add_middle_points_inserts_midpoints_and_updates_discontinuity_indices()
     added = factory._add_middle_points(ray_path)
 
     assert added is True
-    assert ray_path.N == 5
+    assert ray_path.N == 7
     np.testing.assert_allclose(ray_path.ray_path[1], np.array([10.0, 20.0, 140.0]))
     np.testing.assert_allclose(ray_path.ray_path[2], np.array([10.0, 20.0, 280.0]))
-    np.testing.assert_allclose(ray_path.ray_path[3], np.array([12.0, 21.0, 280.0]))
-    np.testing.assert_array_equal(ray_path.discontinuity_cross_index, np.array([3], dtype=np.int64))
+    np.testing.assert_allclose(ray_path.ray_path[3], np.array([11.0, 20.5, 280.0]))
+    np.testing.assert_allclose(ray_path.ray_path[4], np.array([12.0, 21.0, 280.0]))
+    np.testing.assert_allclose(ray_path.ray_path[5], np.array([12.0, 21.0, 260.0]))
+    np.testing.assert_array_equal(ray_path.discontinuity_cross_index, np.array([4], dtype=np.int64))
+
+
+def test_insertable_segment_mask_keeps_refinement_available_around_discontinuity_points() -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 100.0, 200.0],
+        p_velocities=[6.0, 7.0, 8.0],
+        s_velocities=[3.5, 4.0, 4.5],
+        discontinuities=[
+            FixedDepthDiscontinuity(name="moho", depth=20.0),
+            FixedDepthDiscontinuity(name="lab", depth=50.0),
+        ],
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(earth_model=earth_model, max_iterations=3)
+    ray_path = RayPath(
+        phase="P",
+        receiver=np.array([0.0, 0.0, 0.0]),
+        source=np.array([10.0, 0.0, 10.0]),
+        discontinuity_cross_index=np.array([1, 2, 5, 6], dtype=np.int64),
+        ray_path=np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 20.0],
+                [0.0, 0.0, 50.0],
+                [0.0, 0.0, 60.0],
+                [10.0, 0.0, 60.0],
+                [10.0, 0.0, 50.0],
+                [10.0, 0.0, 20.0],
+                [10.0, 0.0, 10.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+
+    np.testing.assert_array_equal(
+        factory._insertable_segment_mask(ray_path),
+        np.array([True, True, True, True, True, True, True]),
+    )
+
+
+def test_insertable_segment_mask_blocks_segments_that_follow_same_discontinuity_surface() -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 100.0, 200.0],
+        p_velocities=[6.0, 7.0, 8.0],
+        s_velocities=[3.5, 4.0, 4.5],
+        discontinuities=[
+            FixedDepthDiscontinuity(name="moho", depth=20.0),
+        ],
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(earth_model=earth_model, max_iterations=3)
+    ray_path = RayPath(
+        phase="P",
+        receiver=np.array([0.0, 0.0, 0.0]),
+        source=np.array([10.0, 0.0, 10.0]),
+        discontinuity_cross_index=np.array([1, 2], dtype=np.int64),
+        ray_path=np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 20.0],
+                [10.0, 0.0, 20.0],
+                [10.0, 0.0, 10.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+
+    np.testing.assert_array_equal(
+        factory._insertable_segment_mask(ray_path),
+        np.array([True, False, True]),
+    )
+
+
+def test_add_discontinuity_cross_points_inserts_fixed_points_in_path_order() -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 100.0, 200.0],
+        p_velocities=[6.0, 7.0, 8.0],
+        s_velocities=[3.5, 4.0, 4.5],
+        discontinuities=[
+            FixedDepthDiscontinuity(name="moho", depth=20.0),
+            FixedDepthDiscontinuity(name="lab", depth=50.0),
+        ],
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(earth_model=earth_model, max_iterations=3)
+    ray_path = RayPath(
+        phase="P",
+        receiver=np.array([0.0, 0.0, 0.0]),
+        source=np.array([10.0, 0.0, 10.0]),
+        ray_path=np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 60.0],
+                [10.0, 0.0, 60.0],
+                [10.0, 0.0, 10.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+
+    factory._add_discontinuities_cross_point(ray_path)
+
+    np.testing.assert_allclose(
+        ray_path.ray_path,
+        np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 20.0],
+                [0.0, 0.0, 50.0],
+                [0.0, 0.0, 60.0],
+                [10.0, 0.0, 60.0],
+                [10.0, 0.0, 50.0],
+                [10.0, 0.0, 20.0],
+                [10.0, 0.0, 10.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+    np.testing.assert_array_equal(ray_path.discontinuity_cross_index, np.array([1, 2, 5, 6], dtype=np.int64))
+    np.testing.assert_array_equal(
+        factory._movable_point_mask(ray_path),
+        np.array([False, False, True, True, False, False]),
+    )
+
+
+def test_snell_law_moves_boundary_point_along_surface_toward_local_travel_time_minimum() -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 35.0 - 1.0e-3, 35.0 + 1.0e-3, 120.0],
+        p_velocities=[5.8, 5.8, 8.1, 8.1],
+        s_velocities=[3.4, 3.4, 4.6, 4.6],
+        discontinuities=[FixedDepthDiscontinuity(name="moho", depth=35.0)],
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(
+        earth_model=earth_model,
+        max_iterations=1,
+        update_scale_start=1.0,
+        update_scale_end=1.0,
+    )
+    ray_path = RayPath(
+        phase="P",
+        receiver=np.array([0.0, 0.0, 0.0]),
+        source=np.array([10.0, 0.0, 80.0]),
+        discontinuity_cross_index=np.array([1], dtype=np.int64),
+        ray_path=np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [8.0, 0.0, 35.0],
+                [10.0, 0.0, 80.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+
+    def local_segment_time(horizontal_coordinate: float) -> float:
+        candidate = np.array([horizontal_coordinate, 0.0, 35.0], dtype=np.float64)
+        local_ray_path = RayPath(
+            phase="P",
+            receiver=ray_path.receiver.copy(),
+            source=ray_path.source.copy(),
+            discontinuity_cross_index=np.array([1], dtype=np.int64),
+            ray_path=np.array(
+                [
+                    ray_path.receiver,
+                    candidate,
+                    ray_path.source,
+                ],
+                dtype=np.float64,
+            ),
+        )
+        return local_ray_path.cal_travel_time(earth_model)
+
+    sample_coordinates = np.linspace(ray_path.receiver[0], ray_path.source[0], 4001, dtype=np.float64)
+    expected_coordinate = float(sample_coordinates[np.argmin([local_segment_time(value) for value in sample_coordinates])])
+    original_coordinate = float(ray_path.ray_path[1, 0])
+    original_time = local_segment_time(original_coordinate)
+
+    factory._snell_law(ray_path)
+
+    updated_point = ray_path.ray_path[1]
+    updated_time = local_segment_time(float(updated_point[0]))
+
+    assert updated_point[2] == pytest.approx(35.0)
+    assert updated_point[0] != pytest.approx(original_coordinate)
+    assert updated_point[0] == pytest.approx(expected_coordinate, abs=2.0e-2)
+    assert updated_time < original_time
 
 
 def test_should_add_middle_points_on_even_iterations_after_first() -> None:
@@ -235,10 +420,10 @@ def test_should_add_middle_points_on_even_iterations_after_first() -> None:
         ),
     )
 
-    assert factory._should_add_middle_points(ray_path, iteration_number=1, residual=1.0e-2) is False
-    assert factory._should_add_middle_points(ray_path, iteration_number=2, residual=1.0e-2) is True
-    assert factory._should_add_middle_points(ray_path, iteration_number=3, residual=1.0e-2) is False
-    assert factory._should_add_middle_points(ray_path, iteration_number=2, residual=5.0e-7) is False
+    assert factory._should_add_middle_points(ray_path, iteration_number=1, convergence_metric=1.0e-2, convergence_metric_delta=np.inf) is False
+    assert factory._should_add_middle_points(ray_path, iteration_number=2, convergence_metric=1.0e-2, convergence_metric_delta=1.0e-2) is True
+    assert factory._should_add_middle_points(ray_path, iteration_number=3, convergence_metric=1.0e-2, convergence_metric_delta=1.0e-2) is False
+    assert factory._should_add_middle_points(ray_path, iteration_number=2, convergence_metric=5.0e-7, convergence_metric_delta=5.0e-7) is False
 
 
 def test_relative_residual_delta_uses_previous_residual_ratio() -> None:
@@ -326,8 +511,16 @@ def test_iterate_ray_path_converges_from_travel_time_rms_when_observed_time_is_p
 
     monkeypatch.setattr(factory, "_snell_law", lambda _: None)
     monkeypatch.setattr(factory, "_pseudo_bending", lambda _ray_path, iteration_index=0: 0.0)
-    monkeypatch.setattr(factory, "_travel_time_rms_residual", lambda ray_path, observed_travel_time: next(rms_values))
-    monkeypatch.setattr(factory, "_should_add_middle_points", lambda _ray_path, iteration_number, residual: False)
+    def fake_evaluate_iteration_metrics(ray_path, observed_travel_time):
+        residual = next(rms_values)
+        return (residual, 8.0, residual)
+
+    monkeypatch.setattr(factory, "_evaluate_iteration_metrics", fake_evaluate_iteration_metrics)
+    monkeypatch.setattr(
+        factory,
+        "_should_add_middle_points",
+        lambda _ray_path, iteration_number, convergence_metric, convergence_metric_delta: False,
+    )
 
     diagnostics = factory.iterate_ray_path(ray_path, observed_travel_time=12.5)
 
@@ -336,6 +529,86 @@ def test_iterate_ray_path_converges_from_travel_time_rms_when_observed_time_is_p
     assert diagnostics[0].residual_delta == np.inf
     assert diagnostics[1].converged is True
     assert diagnostics[1].residual_delta == pytest.approx(5.0e-7)
+
+
+def test_iterate_ray_path_converges_from_theoretical_travel_time_delta_without_observed_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 100.0, 200.0],
+        p_velocities=[6.0, 7.0, 8.0],
+        s_velocities=[3.5, 4.0, 4.5],
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(
+        earth_model=earth_model,
+        max_iterations=3,
+        convergence_tolerance=1.0e-6,
+        ray_tracing_convergence_mode=THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE,
+    )
+    ray_path = RayPath(
+        phase="P",
+        receiver=np.array([10.0, 20.0, 0.0]),
+        source=np.array([12.0, 21.0, 240.0]),
+        ray_path=np.array(
+            [
+                [10.0, 20.0, 0.0],
+                [10.0, 20.0, 280.0],
+                [12.0, 21.0, 280.0],
+                [12.0, 21.0, 240.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+
+    travel_times = iter((8.0, 8.0 + 5.0e-7))
+
+    monkeypatch.setattr(factory, "_snell_law", lambda _: None)
+    monkeypatch.setattr(factory, "_pseudo_bending", lambda _ray_path, iteration_index=0: 0.0)
+    def fake_evaluate_iteration_metrics(ray_path, observed_travel_time):
+        travel_time = next(travel_times)
+        return (travel_time, travel_time, np.nan)
+
+    monkeypatch.setattr(factory, "_evaluate_iteration_metrics", fake_evaluate_iteration_metrics)
+    monkeypatch.setattr(
+        factory,
+        "_should_add_middle_points",
+        lambda _ray_path, iteration_number, convergence_metric, convergence_metric_delta: False,
+    )
+
+    diagnostics = factory.iterate_ray_path(ray_path, observed_travel_time=None)
+
+    assert len(diagnostics) == 2
+    assert diagnostics[0].converged is False
+    assert diagnostics[0].residual == pytest.approx(8.0)
+    assert diagnostics[0].objective_residual != diagnostics[0].objective_residual
+    assert diagnostics[1].converged is True
+    assert diagnostics[1].residual_delta == pytest.approx(5.0e-7)
+
+
+def test_create_ray_from_seed_allows_missing_observed_time_in_theoretical_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 100.0],
+        p_velocities=[6.0, 8.0],
+        s_velocities=[3.5, 4.5],
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(
+        earth_model=earth_model,
+        max_iterations=1,
+        ray_tracing_convergence_mode=THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE,
+    )
+    ray_path = RayPath.from_endpoints(
+        source=np.array([12.0, 0.0, 100.0]),
+        receiver=np.array([0.0, 0.0, 0.0]),
+        phase="P",
+    )
+
+    monkeypatch.setattr(factory, "_add_discontinuities_cross_point", lambda _ray_path: None)
+    monkeypatch.setattr(factory, "iterate_ray_path", lambda _ray_path, observed_travel_time=None: [])
+
+    final_ray_path, diagnostics = factory.create_ray_from_seed(ray_path, observed_travel_time=None)
+
+    assert diagnostics == ()
+    np.testing.assert_allclose(final_ray_path.ray_path, ray_path.ray_path)
 
 
 def test_pseudo_bending_ignores_non_finite_candidate_updates(monkeypatch: pytest.MonkeyPatch) -> None:

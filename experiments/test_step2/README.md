@@ -1,0 +1,42 @@
+# Step2 Experiments
+
+step2 では初期波線群の preview と trace-selection を top-level experiments 配下で確認します。
+
+- [template_preview](template_preview): step2-a の current runnable です。case JSON の template_rules を InitialRayGenerationRule と InitialRayTemplateFactory へ渡し、direct と Conrad / Moho へ順に深く潜る候補 geometry を可視化します。
+- [trace_candidates](trace_candidates): step2-b の current runnable です。InitialRayFamilyBuilder と InitialRayCandidateSelectionService を使って、candidate ごとの収束結果と選択理由を比較します。
+
+標準ケースでは、15 km の Conrad 面と 35 km の Moho 面を持つ成層モデルを使います。
+初期波線は次の規則で置きます。
+
+- `P direct`: 受振点から震源へ直結する seed です。途中で不連続面を横切るなら、その交点を seed に含めます。
+- `P via Conrad`: Conrad の下の層へ一度潜ってから戻る seed です。
+- `P via Moho`: Moho の下の層へ一度潜ってから戻る seed です。
+
+`trace_candidates` の ray tracing は top-level experiments の方針に合わせて
+`solver.ray_tracing_convergence_mode=theoretical_travel_time_delta` で固定しています。
+そのため、candidate ごとの iteration history は理論走時ベースで表示し、
+最終的な候補選択は observed travel time に対する objective residual で比較します。
+
+実行コマンド:
+
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/template_preview/initial_ray_family_visualizer.py
+```
+
+ヘッドレス保存コマンド:
+
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/template_preview/initial_ray_family_visualizer.py --no-show --save-path output/step2_a_initial_ray_family.png
+```
+
+step2-b 実行コマンド:
+
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py
+```
+
+step2-b ヘッドレス保存コマンド:
+
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py --no-show --save-path output/step2_b_trace_candidates.png
+```

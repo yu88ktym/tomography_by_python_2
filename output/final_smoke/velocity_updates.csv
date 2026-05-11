@@ -1,2 +1,0 @@
-parameter,phase,delta_fraction,basis
-global_phase_scale,P,0.0,reserved for observation-equation solver output

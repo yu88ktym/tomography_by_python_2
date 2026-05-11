@@ -1,0 +1,48 @@
+{
+  "case_id": "step1_b_two_layer_direct_single_boundary",
+  "phase": "P",
+  "source": {
+    "colatitude": 10.0,
+    "longitude": 0.0,
+    "depth": 10.0
+  },
+  "receiver": {
+    "colatitude": 0.0,
+    "longitude": 0.0,
+    "depth": 0.0
+  },
+  "velocity_model": {
+    "layers": [
+      {
+        "depth_top": 0.0,
+        "depth_bottom": 5.0,
+        "vp": 1.0,
+        "vs": 1.0
+      },
+      {
+        "depth_top": 5.0,
+        "depth_bottom": 120.0,
+        "vp": 1.732,
+        "vs": 1.732
+      }
+    ]
+  },
+  "discontinuities": [
+    {
+      "name": "discon1",
+      "depth": 5.0
+    }
+  ],
+  "observed_travel_time": 7.671627801069277,
+  "solver": {
+    "max_iterations": 6,
+    "update_scale_start": 1.0,
+    "update_scale_end": 1.0,
+    "convergence_tolerance": 0.0001,
+    "ray_tracing_convergence_mode": "theoretical_travel_time_delta",
+    "initial_turning_depth_ratio": 0.6,
+    "max_point_count": 64,
+    "pseudo_bending_epsilon": 1e-12,
+    "pseudo_bending_fixed_point_steps": 4
+  }
+}

@@ -2,7 +2,7 @@ from pathlib import Path
 
 from seismic_tomography.advanced_settings import RayTracingAdvancedSettings
 from seismic_tomography.main import build_argument_parser, build_tomography_service, main
-from seismic_tomography.settings import Settings
+from seismic_tomography.settings import Settings, THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE
 
 
 def write_csv(path: Path, header: str, rows: list[str]) -> None:
@@ -83,6 +83,7 @@ def test_build_argument_parser_keeps_settings_defaults_when_cli_omits_them() -> 
     assert settings.ray_solver_algorithm == default_settings.ray_solver_algorithm
     assert settings.inversion_algorithm == default_settings.inversion_algorithm
     assert settings.max_iterations == default_settings.max_iterations
+    assert settings.ray_tracing_convergence_mode == default_settings.ray_tracing_convergence_mode
     assert settings.ray_tracing_advanced_settings == default_settings.ray_tracing_advanced_settings
 
 
@@ -102,3 +103,30 @@ def test_settings_from_mapping_reads_nested_ray_tracing_advanced_settings() -> N
         pseudo_bending_epsilon=1.0e-10,
         pseudo_bending_fixed_point_steps=4,
     )
+
+
+def test_build_tomography_service_from_cli_args_reads_ray_tracing_convergence_mode(tmp_path: Path) -> None:
+    write_csv(tmp_path / "earth_model.csv", "depth,p_velocity,s_velocity", ["0,6.0,3.5", "100,8.0,4.5"])
+    write_csv(tmp_path / "sources.csv", "source_id,colatitude,longitude,depth", ["source-001,10,20,300"])
+    write_csv(tmp_path / "receivers.csv", "receiver_id,colatitude,longitude,depth", ["receiver-001,11,21,0"])
+    write_csv(tmp_path / "pickings.csv", "source_id,receiver_id,travel_time,phase", ["source-001,receiver-001,12.5,P"])
+
+    parser = build_argument_parser()
+    args = parser.parse_args(
+        [
+            "--earth-model-csv",
+            str(tmp_path / "earth_model.csv"),
+            "--sources-csv",
+            str(tmp_path / "sources.csv"),
+            "--receivers-csv",
+            str(tmp_path / "receivers.csv"),
+            "--pickings-csv",
+            str(tmp_path / "pickings.csv"),
+            "--ray-tracing-convergence-mode",
+            THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE,
+        ]
+    )
+
+    settings = build_tomography_service(args).settings
+
+    assert settings.ray_tracing_convergence_mode == THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE
