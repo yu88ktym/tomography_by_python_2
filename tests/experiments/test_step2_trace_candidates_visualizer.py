@@ -17,12 +17,18 @@ def test_step2_trace_candidates_visualizer_renders_case_driven_comparison() -> N
     assert viewer.result.traced_candidate.name == "P direct"
     assert result.selection_result.selected_candidate.name == "pP via Moho"
     deepest_layer_bottom = result.case.velocity_model.depths[-1]
+    residuals_by_name = {candidate.name: candidate for candidate in result.selection_result.traced_candidates}
     for candidate in result.selection_result.traced_candidates:
         assert float(candidate.final_ray_path.ray_path[:, 2].max()) <= deepest_layer_bottom + 1.0e-6
+    assert float(residuals_by_name["P via Conrad"].final_ray_path.ray_path[:, 2].max()) < 35.0
+    assert float(residuals_by_name["pP via Conrad"].final_ray_path.ray_path[:, 2].max()) < 35.0
+    assert residuals_by_name["P via Conrad"].converged is False
+    assert residuals_by_name["pP via Conrad"].converged is False
     assert len(figure.axes) == 6
     assert figure.axes[1].get_title() == "step2-b candidate trace + selection: step2_b_conrad_moho_candidate_trace"
     assert figure.axes[0].get_legend() is not None
     assert "candidate guide:" in info_text
+    assert "state: converged" in info_text
     assert "selected: pP via Moho" in info_text
     assert "keys: up/down candidate" in info_text
     assert "keys: left/right iter" in info_text
@@ -37,6 +43,7 @@ def test_step2_b_viewer_switches_candidates_with_up_down_keys() -> None:
     viewer.on_key_press(SimpleNamespace(key="down"))
     assert viewer.current_result_index == 1
     assert viewer.result.traced_candidate.name == "P via Conrad"
+    assert "state: stalled by topology guard (3)" in viewer.info_text.get_text()
 
     viewer.on_key_press(SimpleNamespace(key="down"))
     assert viewer.current_result_index == 2

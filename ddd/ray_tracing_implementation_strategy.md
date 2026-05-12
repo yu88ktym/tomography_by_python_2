@@ -655,6 +655,7 @@ current の step2 visualizer では seed family を区別するため、基本�
 | --- | --- | --- | --- | --- |
 | <a id="strategy-step2-a"></a>step2-a | InitialRayGenerationRule、InitialRayTemplateFactory | experiments/test_step2/template_preview/ | source、receiver、velocity_model.layers、discontinuities、template_rules | 初版実装済み。候補群の geometry が case JSON から意図どおりに生成される |
 | <a id="strategy-step2-b"></a>step2-b | InitialRayFamilyBuilder、InitialRayCandidateSelectionService | experiments/test_step2/trace_candidates/ | source、receiver、velocity_model.layers、discontinuities、template_rules、solver | 初版実装済み。全候補の収束結果と選択理由を比較できる |
+| [step2-c / 9.1](#strategy-step2-c) | PseudoBendingAndSnellRayTracingFactory の family topology 制約整理 | experiments/test_step1/c_pseudo_bending_and_snell/、experiments/test_step2/trace_candidates/ | solver.topology_violation_streak_limit、境界近傍 source case、短い source-boundary segment | 一部実装済み。現在は「いったん自由に動かしてから許容層へ戻す」方式で family を守っており、完全版では最初から各点の動ける層と rigid segment を決める |
 
 #### step2 の sequence
 
@@ -681,6 +682,49 @@ sequenceDiagram
 - experiments/test_step2/trace_candidates で全候補を独立に収束させ、最終 objective residual を比較する
 - 選ばれなかった候補も図と CSV の両方で追跡できるようにする
 - 標準確認 case は Conrad 15 km / Moho 35 km の成層モデルに固定し、`P direct`、`P via Conrad`、`P via Moho` の意味が図だけで分かることを確認する
+
+<a id="strategy-step2-c"></a>
+#### step2-c / 9.1 family topology constraint refinement
+
+#### 平易に言うと、今の実装はどこまでできているか
+
+- 今の solver は、seed を見て「この区間はこの層を通る」という通り道を先に覚えます。
+- そのうえで pseudo-bending では、まず内部点を普通に動かしてみます。
+- もし動かした点が本来入ってはいけない層へはみ出したら、あとから元の層の中へ押し戻します。
+- つまり今は、「いったん動かしてみて、あとで通り道の中へ戻す」方式です。
+
+この方式でも family topology を守る効果はあります。実際に `P via Conrad` や `pP via Conrad` は、Moho の下へ落ちずに Conrad-Moho 間へ押し戻されます。
+
+#### 完全版では何が違うか
+
+- 完全版では、各点に「最初からどの層の中だけを動くか」を持たせます。
+- 更新候補そのものを、その層の中でしか作りません。
+- source 直近で boundary へ向かう極短 segment は、曲げる対象にせず `source -> boundary 交点` の脚として固定します。
+- つまり完全版は、「はみ出したあとで戻す」のではなく、「そもそもはみ出す候補を作らない」方式です。
+
+#### 今の実装と完全版の差を 1 行で言うと
+
+- 今: 通り道の外へ一度出た案を、あとで通り道の中へ戻す
+- 完全版: 通り道の中でしか案を作らない
+
+#### なぜこの差が大事か
+
+- 震源が不連続面上やその近傍にあると、正しい family の波線でも更新途中ではみ出したように見えることがあります。
+- 今の方式だと、数値的には直せても「なぜ何度も違反して見えるのか」が残ります。
+- 完全版に寄せると、source 近傍の短い脚を rigid にできるので、その問題自体を作りにくくできます。
+
+#### 現時点の方針を平易に言うと
+
+- 今の clamp は安全柵として残します。
+- そのうえで、boundary 近傍の短い脚は bending させず固定します。
+- さらに、source が boundary 上にある case は、上側へ出る枝と下側へ出る枝を最初から別 candidate に分けます。
+- 最終的には M 回違反停止を主役にせず、「制約付きで直したあとにもう改善しない」ときに止める設計へ寄せます。
+
+#### どの確認セットで差分を見ればよいか
+
+- [step1-c / 8.4](#strategy-step1-c): 1 本ずつ seed を見ながら、source 近傍の脚と反復の動き方を確認する
+- [step2-b / 9.1](#strategy-step2-b): family ごとの candidate が、最終的にどこで止まり、どれが選ばれるかを確認する
+- [step2-c / 9.1](#strategy-step2-c): 上の 2 つを使って、「今は後段で押し戻している」ことと、「今後は短い脚を最初から rigid にしたい」ことをまとめて確認する
 
 <a id="strategy-step3"></a>
 ### 9.2 step3: Excel 情報から候補生成・打切り・収束・選択を制御する

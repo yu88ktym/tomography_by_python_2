@@ -153,6 +153,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         max_point_count: int = _DEFAULT_SETTINGS.max_point_count,
         pseudo_bending_epsilon: float = _DEFAULT_RAY_TRACING_ADVANCED_SETTINGS.pseudo_bending_epsilon,
         pseudo_bending_fixed_point_steps: int = _DEFAULT_RAY_TRACING_ADVANCED_SETTINGS.pseudo_bending_fixed_point_steps,
+        topology_violation_streak_limit: int = _DEFAULT_RAY_TRACING_ADVANCED_SETTINGS.topology_violation_streak_limit,
     ):
         super().__init__(earth_model=earth_model, max_iterations=max_iterations)
         self.update_scale_start = self._validate_update_scale(update_scale_start, "update_scale_start")
@@ -168,6 +169,10 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         self.pseudo_bending_fixed_point_steps = self._validate_fixed_point_steps(
             pseudo_bending_fixed_point_steps,
         )
+        self.topology_violation_streak_limit = self._validate_positive_integer(
+            topology_violation_streak_limit,
+            "topology_violation_streak_limit",
+        )
         self.last_update_scale = self.update_scale_start
         self.last_residual = np.inf
         self.last_residual_delta = np.inf
@@ -175,7 +180,14 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         self.last_added_middle_points = False
         self.last_theoretical_travel_time = np.inf
         self.last_objective_residual = np.inf
+        self.last_stop_reason: str | None = None
         self._last_insert_segment_mask: NDArray[np.bool_] | None = None
+        self.last_constraint_violation_count = 0
+        self._constraint_violation_streak = 0
+        self._max_constraint_violation_streak = self.topology_violation_streak_limit
+        self._segment_lower_surfaces: list[object | None] | None = None
+        self._segment_upper_surfaces: list[object | None] | None = None
+        self._model_depth_upper_bound = self._resolve_model_depth_upper_bound()
     
     def create_ray(
         self,
@@ -211,6 +223,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
 
         ray_path = copy_ray_path(initial_ray_path)
         self.convergence = False
+        self.last_stop_reason = None
         self.last_update_scale = self.update_scale_start
         self._add_discontinuities_cross_point(ray_path)
         diagnostics = tuple(self.iterate_ray_path(ray_path, observed_travel_time=normalized_observed_travel_time))
@@ -238,7 +251,11 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         self.last_added_middle_points = False
         self.last_theoretical_travel_time = np.inf
         self.last_objective_residual = np.inf
+        self.last_constraint_violation_count = 0
+        self._constraint_violation_streak = 0
+        self.last_stop_reason = None
         self._last_insert_segment_mask = None
+        self._initialize_segment_constraints(ray_path)
         diagnostics: list[PseudoBendingIterationDiagnostic] = []
         previous_metric: float | None = None
         started_at = perf_counter()
@@ -286,7 +303,13 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
                 np.inf if previous_iteration_metric is None else abs(previous_iteration_metric - convergence_metric)
             )
             relative_residual_delta = self._relative_residual_delta(previous_iteration_metric, convergence_metric)
-            self.convergence = bool(residual_delta <= self.convergence_tolerance)
+            if self.last_constraint_violation_count > 0:
+                self._constraint_violation_streak += 1
+            else:
+                self._constraint_violation_streak = 0
+            self.convergence = bool(
+                residual_delta <= self.convergence_tolerance and self.last_constraint_violation_count == 0
+            )
 
             self.last_residual = convergence_metric
             self.last_residual_delta = residual_delta
@@ -315,8 +338,15 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
                     convergence_mode=self.ray_tracing_convergence_mode,
                 )
             )
-            if self._check_convergence():
+            if self._constraint_violation_streak >= self._max_constraint_violation_streak:
+                self.last_stop_reason = "topology_violation_stall"
                 break
+            if self._check_convergence():
+                self.last_stop_reason = "converged"
+                break
+
+        if self.last_stop_reason is None:
+            self.last_stop_reason = "max_iterations_reached"
 
         # 最終的な理論走時は常に RayPath に確定値として保持します。
         ray_path.cal_travel_time(self.earth_model)
@@ -442,6 +472,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         """
         pseudo_bendingアルゴリズムを適用して、波線全体のうち地震波不連続面上に位置していない波線の経路を更新します。
         """
+        self._initialize_segment_constraints(ray_path)
         self.last_update_scale = self._update_scale_for(iteration_index)
         if ray_path.N <= 2:
             self.convergence = True
@@ -459,17 +490,22 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         finite_step_mask = np.all(np.isfinite(candidate_step_vectors), axis=1)
         step_vectors = np.zeros_like(candidate_step_vectors)
         step_vectors[finite_step_mask] = candidate_step_vectors[finite_step_mask]
-        displacements = np.linalg.norm(step_vectors[finite_step_mask], axis=1)
 
         next_path = path.copy()
         next_interior = next_path[1:-1].copy()
         next_interior[movable_mask] = current_interior[movable_mask] + step_vectors
+        next_interior, constraint_violation_count = self._apply_topology_constraints(
+            interior_points=next_interior,
+            movable_mask=movable_mask,
+        )
         next_path[1:-1] = next_interior
         if not np.all(np.isfinite(next_path)):
             self.convergence = False
             return np.inf
         ray_path.update_path(next_path)
+        self.last_constraint_violation_count = constraint_violation_count
 
+        displacements = np.linalg.norm(next_interior[movable_mask] - current_interior[movable_mask], axis=1)
         residual = float(np.max(displacements)) if displacements.size > 0 else (np.inf if candidate_step_vectors.size > 0 else 0.0)
         # create_ray/iterate_ray_path 側で判定するため、ここでは収束フラグを更新しません。
         return residual
@@ -600,6 +636,8 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
             self._last_insert_segment_mask = None
             return False
 
+        self._initialize_segment_constraints(ray_path)
+
         insert_segment_mask = self._insertable_segment_mask(ray_path)
         insertable_segment_count = int(np.sum(insert_segment_mask))
         if insertable_segment_count == 0:
@@ -613,18 +651,29 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         path = ray_path.ray_path
         expanded_points: list[NDArray[np.float64]] = [path[0]]
         inserted_counts_before_vertex = np.zeros(ray_path.N, dtype=np.int64)
+        expanded_lower_surfaces: list[object | None] = []
+        expanded_upper_surfaces: list[object | None] = []
 
         insert_count = 0
         for segment_index in range(ray_path.N - 1):
+            lower_surface = None if self._segment_lower_surfaces is None else self._segment_lower_surfaces[segment_index]
+            upper_surface = None if self._segment_upper_surfaces is None else self._segment_upper_surfaces[segment_index]
             if insert_segment_mask[segment_index]:
                 expanded_points.append(0.5 * (path[segment_index] + path[segment_index + 1]))
                 insert_count += 1
+                expanded_lower_surfaces.extend((lower_surface, lower_surface))
+                expanded_upper_surfaces.extend((upper_surface, upper_surface))
+            else:
+                expanded_lower_surfaces.append(lower_surface)
+                expanded_upper_surfaces.append(upper_surface)
             inserted_counts_before_vertex[segment_index + 1] = insert_count
             expanded_points.append(path[segment_index + 1])
 
         expanded_path = np.vstack(expanded_points)
         ray_path.update_path(expanded_path)
         self._last_insert_segment_mask = insert_segment_mask
+        self._segment_lower_surfaces = expanded_lower_surfaces
+        self._segment_upper_surfaces = expanded_upper_surfaces
 
         if ray_path.discontinuity_cross_index is None:
             return True
@@ -761,6 +810,149 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
 
         return radii
 
+    def _resolve_model_depth_upper_bound(self) -> float:
+        velocity_model_depths = getattr(self.earth_model.velocity_model, "depths", None)
+        if velocity_model_depths is not None:
+            return float(np.max(np.asarray(velocity_model_depths, dtype=np.float64)))
+
+        velocity_model_depth_bottoms = getattr(self.earth_model.velocity_model, "depth_bottoms", None)
+        if velocity_model_depth_bottoms is not None:
+            return float(np.max(np.asarray(velocity_model_depth_bottoms, dtype=np.float64)))
+
+        return np.inf
+
+    def _initialize_segment_constraints(self, ray_path: RayPath) -> None:
+        segment_count = ray_path.N - 1
+        if segment_count <= 0:
+            self._segment_lower_surfaces = None
+            self._segment_upper_surfaces = None
+            return
+        if (
+            self._segment_lower_surfaces is not None
+            and self._segment_upper_surfaces is not None
+            and len(self._segment_lower_surfaces) == segment_count
+            and len(self._segment_upper_surfaces) == segment_count
+        ):
+            return
+
+        lower_surfaces: list[object | None] = []
+        upper_surfaces: list[object | None] = []
+        for segment_index in range(segment_count):
+            lower_surface, upper_surface = self._segment_constraint_surfaces(
+                ray_path.ray_path[segment_index],
+                ray_path.ray_path[segment_index + 1],
+            )
+            lower_surfaces.append(lower_surface)
+            upper_surfaces.append(upper_surface)
+        self._segment_lower_surfaces = lower_surfaces
+        self._segment_upper_surfaces = upper_surfaces
+
+    def _segment_constraint_surfaces(
+        self,
+        start_point: NDArray[np.float64],
+        end_point: NDArray[np.float64],
+    ) -> tuple[object | None, object | None]:
+        if self._segment_runs_along_discontinuity_surface(start_point, end_point):
+            midpoint = 0.5 * (start_point + end_point)
+            surface = self._closest_boundary_surface(midpoint)
+            return surface, surface
+
+        midpoint = 0.5 * (start_point + end_point)
+        return self._bracketing_surfaces_for_point(midpoint)
+
+    def _bracketing_surfaces_for_point(
+        self,
+        point: NDArray[np.float64],
+    ) -> tuple[object | None, object | None]:
+        tolerance = max(self.pseudo_bending_epsilon, 1.0e-9)
+        point_depth = float(point[2])
+        lower_surface = _SURFACE_BOUNDARY
+        lower_depth = float(_SURFACE_BOUNDARY.depth_at(point[:2]))
+        upper_surface = None
+        upper_depth = np.inf
+
+        for surface in self._boundary_surfaces():
+            surface_depth = float(surface.depth_at(point[:2]))
+            if surface_depth < point_depth - tolerance and surface_depth >= lower_depth:
+                lower_surface = surface
+                lower_depth = surface_depth
+            elif surface_depth > point_depth + tolerance and surface_depth <= upper_depth:
+                upper_surface = surface
+                upper_depth = surface_depth
+
+        return lower_surface, upper_surface
+
+    def _constraint_depth_range_for_vertex(
+        self,
+        vertex_index: int,
+        horizontal_point: NDArray[np.float64],
+    ) -> tuple[float, float]:
+        if self._segment_lower_surfaces is None or self._segment_upper_surfaces is None:
+            return (float(_SURFACE_BOUNDARY.depth_at(horizontal_point)), self._model_depth_upper_bound)
+
+        lower_depths: list[float] = []
+        upper_depths: list[float] = []
+        for segment_index in (vertex_index - 1, vertex_index):
+            if segment_index < 0 or segment_index >= len(self._segment_lower_surfaces):
+                continue
+            lower_surface = self._segment_lower_surfaces[segment_index]
+            upper_surface = self._segment_upper_surfaces[segment_index]
+            lower_depths.append(
+                float(_SURFACE_BOUNDARY.depth_at(horizontal_point))
+                if lower_surface is None
+                else float(lower_surface.depth_at(horizontal_point))
+            )
+            upper_depths.append(
+                self._model_depth_upper_bound
+                if upper_surface is None
+                else float(upper_surface.depth_at(horizontal_point))
+            )
+
+        if not lower_depths:
+            lower_depths.append(float(_SURFACE_BOUNDARY.depth_at(horizontal_point)))
+        if not upper_depths:
+            upper_depths.append(self._model_depth_upper_bound)
+        return max(lower_depths), min(upper_depths)
+
+    def _apply_topology_constraints(
+        self,
+        interior_points: NDArray[np.float64],
+        movable_mask: NDArray[np.bool_],
+    ) -> tuple[NDArray[np.float64], int]:
+        constrained_points = interior_points.copy()
+        if not np.any(movable_mask):
+            return constrained_points, 0
+
+        boundary_margin = max(self.pseudo_bending_epsilon * 10.0, 1.0e-8)
+        violation_count = 0
+        for local_index, is_movable in enumerate(movable_mask):
+            if not is_movable:
+                continue
+            global_index = local_index + 1
+            point = constrained_points[local_index].copy()
+            lower_depth, upper_depth = self._constraint_depth_range_for_vertex(global_index, point[:2])
+            min_depth = lower_depth + boundary_margin
+            max_depth = upper_depth - boundary_margin
+            if not np.isfinite(max_depth):
+                max_depth = self._model_depth_upper_bound - boundary_margin
+            if max_depth <= min_depth:
+                target_depth = 0.5 * (lower_depth + upper_depth)
+                if not np.isfinite(target_depth):
+                    target_depth = point[2]
+                if abs(float(point[2]) - float(target_depth)) > self.pseudo_bending_epsilon:
+                    violation_count += 1
+                point[2] = target_depth
+                constrained_points[local_index] = point
+                continue
+
+            clipped_depth = float(np.clip(point[2], min_depth, max_depth))
+            if abs(clipped_depth - float(point[2])) > self.pseudo_bending_epsilon:
+                violation_count += 1
+                point[2] = clipped_depth
+                constrained_points[local_index] = point
+
+        return constrained_points, violation_count
+
     def _should_add_middle_points(
         self,
         ray_path: RayPath,
@@ -894,7 +1086,10 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         return point_count
 
     def _validate_fixed_point_steps(self, value: int) -> int:
-        step_count = int(value)
-        if step_count < 1:
-            raise ValueError("pseudo_bending_fixed_point_steps must be at least 1")
-        return step_count
+        return self._validate_positive_integer(value, "pseudo_bending_fixed_point_steps")
+
+    def _validate_positive_integer(self, value: int, parameter_name: str) -> int:
+        integer_value = int(value)
+        if integer_value < 1:
+            raise ValueError(f"{parameter_name} must be at least 1")
+        return integer_value

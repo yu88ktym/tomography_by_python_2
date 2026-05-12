@@ -199,6 +199,18 @@ def _short_convergence_mode(convergence_mode: str) -> str:
     return convergence_mode
 
 
+def _candidate_state_label(candidate: TracedInitialRayCandidate, topology_violation_streak_limit: int) -> str:
+    if candidate.stop_reason == "converged":
+        return "converged"
+    if candidate.stop_reason == "topology_violation_stall":
+        return f"stalled by topology guard ({topology_violation_streak_limit})"
+    if candidate.stop_reason == "max_iterations_reached":
+        return "stopped at max iterations"
+    if candidate.converged:
+        return "converged"
+    return "not converged"
+
+
 def run_case(case_path: Path = DEFAULT_CASE_PATH) -> TraceCandidateCaseResult:
     case = load_step2_case(case_path)
     if case.observed_travel_time is None:
@@ -480,7 +492,7 @@ class Step2CandidateIterationViewer:
             f"selected: {selected_candidate.name}",
             f"selected_res: {self._format_value(selected_candidate.final_residual)} s",
             f"current_final_res: {self._format_value(self.result.traced_candidate.final_residual)} s",
-            f"candidate_ok: {self.result.traced_candidate.converged}",
+            f"state: {_candidate_state_label(self.result.traced_candidate, self.case.solver.topology_violation_streak_limit)}",
             "",
             f"mode: {_short_convergence_mode(self.case.solver.ray_tracing_convergence_mode)}",
             f"iter: {snapshot.iteration}/{len(self.result.snapshots) - 1}",

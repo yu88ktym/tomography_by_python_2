@@ -192,6 +192,7 @@ class RayTracingService:
                 max_point_count=self.settings.max_point_count,
                 pseudo_bending_epsilon=self.settings.ray_tracing_advanced_settings.pseudo_bending_epsilon,
                 pseudo_bending_fixed_point_steps=self.settings.ray_tracing_advanced_settings.pseudo_bending_fixed_point_steps,
+                topology_violation_streak_limit=self.settings.ray_tracing_advanced_settings.topology_violation_streak_limit,
             )
 
         raise ValueError(f"Unsupported ray solver algorithm: {self.settings.ray_solver_algorithm}")

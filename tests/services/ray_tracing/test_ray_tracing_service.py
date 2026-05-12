@@ -27,6 +27,7 @@ def build_settings(
     max_point_count: int = 198,
     pseudo_bending_epsilon: float = 1.0e-12,
     pseudo_bending_fixed_point_steps: int = 2,
+    topology_violation_streak_limit: int = 3,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         ray_solver_algorithm=ray_solver_algorithm,
@@ -41,6 +42,7 @@ def build_settings(
         ray_tracing_advanced_settings=RayTracingAdvancedSettings(
             pseudo_bending_epsilon=pseudo_bending_epsilon,
             pseudo_bending_fixed_point_steps=pseudo_bending_fixed_point_steps,
+            topology_violation_streak_limit=topology_violation_streak_limit,
         ),
     )
 
@@ -203,6 +205,7 @@ def test_build_ray_tracer_uses_ray_tracing_constants_from_settings() -> None:
         ray_tracing_advanced_settings=RayTracingAdvancedSettings(
             pseudo_bending_epsilon=1.0e-10,
             pseudo_bending_fixed_point_steps=5,
+            topology_violation_streak_limit=7,
         ),
     )
     service = RayTracingService(
@@ -225,6 +228,7 @@ def test_build_ray_tracer_uses_ray_tracing_constants_from_settings() -> None:
     assert tracer.max_point_count == 32
     assert tracer.pseudo_bending_epsilon == pytest.approx(1.0e-10)
     assert tracer.pseudo_bending_fixed_point_steps == 5
+    assert tracer.topology_violation_streak_limit == 7
 
 
 def test_trace_ray_uses_step2_candidate_family_for_pseudo_bending_solver() -> None:

@@ -11,6 +11,7 @@ class RayTracingAdvancedSettings:
 
     pseudo_bending_epsilon: float = 1.0e-12
     pseudo_bending_fixed_point_steps: int = 2
+    topology_violation_streak_limit: int = 3
 
     @classmethod
     def from_mapping(cls, values: Mapping[str, Any]) -> "RayTracingAdvancedSettings":
@@ -26,6 +27,12 @@ class RayTracingAdvancedSettings:
                     defaults.pseudo_bending_fixed_point_steps,
                 )
             ),
+            topology_violation_streak_limit=int(
+                values.get(
+                    "topology_violation_streak_limit",
+                    defaults.topology_violation_streak_limit,
+                )
+            ),
         )
 
     def as_dict(self) -> dict[str, Any]:
@@ -33,4 +40,5 @@ class RayTracingAdvancedSettings:
         return {
             "pseudo_bending_epsilon": self.pseudo_bending_epsilon,
             "pseudo_bending_fixed_point_steps": self.pseudo_bending_fixed_point_steps,
+            "topology_violation_streak_limit": self.topology_violation_streak_limit,
         }
