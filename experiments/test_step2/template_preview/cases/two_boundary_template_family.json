@@ -2,7 +2,7 @@
   "case_id": "two_boundary_template_family",
   "phase": "P",
   "source": {
-    "colatitude": 12.0,
+    "colatitude": 320.0,
     "longitude": 0.0,
     "depth": 10.0
   },
@@ -12,26 +12,16 @@
     "depth": 0.0
   },
   "velocity_model": {
-    "layers": [
-      {
-        "depth_top": 0.0,
-        "depth_bottom": 15.0,
-        "vp": 5.3,
-        "vs": 3.0
-      },
-      {
-        "depth_top": 15.0,
-        "depth_bottom": 35.0,
-        "vp": 5.8,
-        "vs": 3.4
-      },
-      {
-        "depth_top": 35.0,
-        "depth_bottom": 120.0,
-        "vp": 7.7,
-        "vs": 4.4
+    "depths": [0.0, 5.0, 10.0, 15.0, 25.0, 35.0, 60.0, 90.0, 120.0],
+    "p_velocities": [5.3, 5.3, 5.3, 5.45, 5.85, 6.2, 6.95, 7.45, 7.9],
+    "s_velocities": [3.0, 3.02, 3.04, 3.12, 3.35, 3.55, 3.95, 4.18, 4.4],
+    "layer_adjustments": {
+      "max_fraction": 0.25,
+      "perturbations_by_layer": {
+        "1": {"P": 0.10, "S": 0.08},
+        "2": {"P": 0.21, "S": 0.17}
       }
-    ]
+    }
   },
   "discontinuities": [
     {
@@ -57,6 +47,23 @@
       "name": "P via Moho",
       "template_kind": "layer_dive",
       "target_discontinuity_name": "moho"
+    },
+    {
+      "name": "pP direct",
+      "template_kind": "direct",
+      "surface_reflection": true
+    },
+    {
+      "name": "pP via Conrad",
+      "template_kind": "layer_dive",
+      "target_discontinuity_name": "conrad",
+      "surface_reflection": true
+    },
+    {
+      "name": "pP via Moho",
+      "template_kind": "layer_dive",
+      "target_discontinuity_name": "moho",
+      "surface_reflection": true
     }
   ]
 }

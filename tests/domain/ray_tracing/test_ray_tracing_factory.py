@@ -3,6 +3,7 @@ import pytest
 
 from seismic_tomography.domain.earth_model.earth_model import EarthModel, FixedDepthDiscontinuity
 from seismic_tomography.domain.ray_path import RayPath
+from seismic_tomography.domain.ray_tracing import InitialRayFamilyBuilder, InitialRayGenerationRule, InitialRayTemplateFactory
 from seismic_tomography.domain.ray_tracing.ray_tracing_factory import PseudoBendingAndSnellRayTracingFactory
 from seismic_tomography.settings import THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE
 
@@ -668,3 +669,177 @@ def test_travel_time_rms_avoids_overflow_for_large_values() -> None:
     residual = factory._travel_time_rms(1.0e308, -1.0e308)
 
     assert residual == np.inf
+
+
+def test_pseudo_bending_clamps_via_conrad_candidate_inside_conrad_moho_layer(monkeypatch: pytest.MonkeyPatch) -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 15.0, 35.0, 120.0],
+        p_velocities=[5.3, 5.8, 7.7, 7.7],
+        s_velocities=[3.0, 3.4, 4.4, 4.4],
+        discontinuities=(
+            FixedDepthDiscontinuity(name="conrad", depth=15.0),
+            FixedDepthDiscontinuity(name="moho", depth=35.0),
+        ),
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(
+        earth_model=earth_model,
+        max_iterations=1,
+        update_scale_start=1.0,
+        update_scale_end=1.0,
+    )
+    templates = InitialRayTemplateFactory(earth_model).create_templates(
+        source_point=np.array([320.0, 0.0, 10.0]),
+        receiver_point=np.array([0.0, 0.0, 0.0]),
+        rules=[
+            InitialRayGenerationRule(
+                name="pP via Conrad",
+                template_kind="layer_dive",
+                target_discontinuity_name="conrad",
+                surface_reflection=True,
+            )
+        ],
+    )
+    candidate = InitialRayFamilyBuilder().build_candidates(templates, phase="P")[0]
+    ray_path = candidate.seed_ray_path
+    factory._add_discontinuities_cross_point(ray_path)
+
+    def force_deeper_than_moho(_path: np.ndarray, _phase: str) -> np.ndarray:
+        return np.array(
+            [
+                [96.0, 0.0, 18.0],
+                [160.0, 0.0, 60.0],
+                [224.0, 0.0, 18.0],
+                [320.0, 0.0, 5.0],
+            ],
+            dtype=np.float64,
+        )
+
+    monkeypatch.setattr(factory, "_compute_pseudo_bending_points", force_deeper_than_moho)
+
+    factory._pseudo_bending(ray_path)
+
+    assert factory.last_constraint_violation_count >= 1
+    movable_depths = ray_path.ray_path[1:-1, 2][factory._movable_point_mask(ray_path)]
+    assert float(np.max(movable_depths)) < 35.0
+
+
+def test_iterate_ray_path_stops_after_repeated_projected_no_progress(monkeypatch: pytest.MonkeyPatch) -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 15.0, 35.0, 120.0],
+        p_velocities=[5.3, 5.8, 7.7, 7.7],
+        s_velocities=[3.0, 3.4, 4.4, 4.4],
+        discontinuities=(
+            FixedDepthDiscontinuity(name="conrad", depth=15.0),
+            FixedDepthDiscontinuity(name="moho", depth=35.0),
+        ),
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(
+        earth_model=earth_model,
+        max_iterations=10,
+        update_scale_start=1.0,
+        update_scale_end=1.0,
+        ray_tracing_convergence_mode=THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE,
+        topology_violation_streak_limit=2,
+    )
+    templates = InitialRayTemplateFactory(earth_model).create_templates(
+        source_point=np.array([320.0, 0.0, 10.0]),
+        receiver_point=np.array([0.0, 0.0, 0.0]),
+        rules=[
+            InitialRayGenerationRule(
+                name="pP via Conrad",
+                template_kind="layer_dive",
+                target_discontinuity_name="conrad",
+                surface_reflection=True,
+            )
+        ],
+    )
+    ray_path = InitialRayFamilyBuilder().build_candidates(templates, phase="P")[0].seed_ray_path
+    factory._add_discontinuities_cross_point(ray_path)
+
+    monkeypatch.setattr(factory, "_snell_law", lambda _ray_path: None)
+    monkeypatch.setattr(
+        factory,
+        "_compute_pseudo_bending_points",
+        lambda _path, _phase: np.array(
+            [
+                [96.0, 0.0, 18.0],
+                [160.0, 0.0, 60.0],
+                [224.0, 0.0, 18.0],
+                [320.0, 0.0, 5.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+
+    diagnostics = factory.iterate_ray_path(ray_path, observed_travel_time=50.6)
+
+    assert len(diagnostics) == 3
+    assert all(diagnostic.converged is False for diagnostic in diagnostics)
+    assert factory.last_stop_reason == "projected_no_progress_stall"
+    movable_depths = ray_path.ray_path[1:-1, 2][factory._movable_point_mask(ray_path)]
+    assert float(np.max(movable_depths)) < 35.0
+
+
+def test_insertable_segment_mask_skips_short_source_boundary_leg() -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 15.0, 35.0, 120.0],
+        p_velocities=[5.3, 5.8, 7.7, 7.7],
+        s_velocities=[3.0, 3.4, 4.4, 4.4],
+        discontinuities=(
+            FixedDepthDiscontinuity(name="conrad", depth=15.0),
+            FixedDepthDiscontinuity(name="moho", depth=35.0),
+        ),
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(
+        earth_model=earth_model,
+        max_iterations=1,
+        min_subdividable_segment_length_km=1.0e-3,
+    )
+    ray_path = RayPath.from_endpoints(
+        source=np.array([10.0, 0.0, 15.0003]),
+        receiver=np.array([0.0, 0.0, 0.0]),
+        phase="P",
+    )
+
+    factory._add_discontinuities_cross_point(ray_path)
+
+    insertable_mask = factory._insertable_segment_mask(ray_path)
+
+    assert ray_path.N == 3
+    assert insertable_mask.tolist() == [True, False]
+
+
+def test_movable_point_mask_freezes_points_inside_short_source_boundary_leg() -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 15.0, 35.0, 120.0],
+        p_velocities=[5.3, 5.8, 7.7, 7.7],
+        s_velocities=[3.0, 3.4, 4.4, 4.4],
+        discontinuities=(
+            FixedDepthDiscontinuity(name="conrad", depth=15.0),
+            FixedDepthDiscontinuity(name="moho", depth=35.0),
+        ),
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(
+        earth_model=earth_model,
+        max_iterations=1,
+        min_subdividable_segment_length_km=1.0e-3,
+    )
+    ray_path = RayPath(
+        phase="P",
+        receiver=np.array([0.0, 0.0, 0.0]),
+        source=np.array([10.0, 0.0, 15.0003]),
+        discontinuity_cross_index=np.array([1], dtype=np.int64),
+        ray_path=np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [9.99980000399992, 0.0, 15.0],
+                [9.99990000199996, 0.0, 15.00015],
+                [10.0, 0.0, 15.0003],
+            ],
+            dtype=np.float64,
+        ),
+    )
+
+    movable_mask = factory._movable_point_mask(ray_path)
+
+    assert movable_mask.tolist() == [False, False]

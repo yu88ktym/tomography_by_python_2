@@ -655,6 +655,7 @@ current の step2 visualizer では seed family を区別するため、基本�
 | --- | --- | --- | --- | --- |
 | <a id="strategy-step2-a"></a>step2-a | InitialRayGenerationRule、InitialRayTemplateFactory | experiments/test_step2/template_preview/ | source、receiver、velocity_model.layers、discontinuities、template_rules | 初版実装済み。候補群の geometry が case JSON から意図どおりに生成される |
 | <a id="strategy-step2-b"></a>step2-b | InitialRayFamilyBuilder、InitialRayCandidateSelectionService | experiments/test_step2/trace_candidates/ | source、receiver、velocity_model.layers、discontinuities、template_rules、solver | 初版実装済み。全候補の収束結果と選択理由を比較できる |
+| [step2-c / 9.1](#strategy-step2-c) | PseudoBendingAndSnellRayTracingFactory の family topology 制約整理 | experiments/test_step1/c_pseudo_bending_and_snell/、experiments/test_step2/trace_candidates/ | solver.topology_violation_streak_limit、境界近傍 source case、短い source-boundary segment | 一部実装済み。現在は「いったん自由に動かしてから許容層へ戻す」方式で family を守っており、完全版では最初から各点の動ける層と rigid segment を決める |
 
 #### step2 の sequence
 
@@ -681,6 +682,141 @@ sequenceDiagram
 - experiments/test_step2/trace_candidates で全候補を独立に収束させ、最終 objective residual を比較する
 - 選ばれなかった候補も図と CSV の両方で追跡できるようにする
 - 標準確認 case は Conrad 15 km / Moho 35 km の成層モデルに固定し、`P direct`、`P via Conrad`、`P via Moho` の意味が図だけで分かることを確認する
+
+<a id="strategy-step2-c"></a>
+#### step2-c / 9.1 family topology constraint refinement
+
+#### 平易に言うと、今の実装はどこまでできているか
+
+- 今の solver は、seed を見て「この区間はこの層を通る」という通り道を先に覚えます。
+- そのうえで pseudo-bending では、まず内部点を普通に動かしてみます。
+- もし動かした点が本来入ってはいけない層へはみ出したら、あとから元の層の中へ押し戻します。
+- つまり今は、「いったん動かしてみて、あとで通り道の中へ戻す」方式です。
+
+この方式でも family topology を守る効果はあります。実際に `P via Conrad` や `pP via Conrad` は、Moho の下へ落ちずに Conrad-Moho 間へ押し戻されます。
+
+#### 完全版では何が違うか
+
+- 完全版では、各点に「最初からどの層の中だけを動くか」を持たせます。
+- 更新候補そのものを、その層の中でしか作りません。
+- source 直近で boundary へ向かう極短 segment は、曲げる対象にせず `source -> boundary 交点` の脚として固定します。
+- つまり完全版は、「はみ出したあとで戻す」のではなく、「そもそもはみ出す候補を作らない」方式です。
+
+#### 今の実装と完全版の差を 1 行で言うと
+
+- 今: 通り道の外へ一度出た案を、あとで通り道の中へ戻す
+- 完全版: 通り道の中でしか案を作らない
+
+#### なぜこの差が大事か
+
+- 震源が不連続面上やその近傍にあると、正しい family の波線でも更新途中ではみ出したように見えることがあります。
+- 今の方式だと、数値的には直せても「なぜ何度も違反して見えるのか」が残ります。
+- 完全版に寄せると、source 近傍の短い脚を rigid にできるので、その問題自体を作りにくくできます。
+
+#### 用語の日本語意訳
+
+| 原語 | ここでの意味 | 日本語での言い換え |
+| --- | --- | --- |
+| initial ray / seed | solver に最初に渡す波線のたたき台 | 初期波線、たたき台の波線 |
+| candidate | 独立に収束させて比べる 1 本の候補 | 候補波線 |
+| branch split | 境界上の source に対して、初期条件として震源位置を境界の上側・下側へ微小に置き分けること | 震源位置の微小上下分離、初期条件の上下分離 |
+| from above | 震源を境界の上側へ微小にずらして作る初期条件 | 境界上側の初期条件 |
+| from below | 震源を境界の下側へ微小にずらして作る初期条件 | 境界下側の初期条件 |
+| family topology | どの候補がどの層を通るかという通り道の型 | 候補波線の通り道の型 |
+| clamp | 許容層からはみ出した点を元の層へ戻すこと | 押し戻し、安全柵 |
+| rigid short segment | 曲げずに固定したい極短の境界近傍脚 | 曲げない短い脚 |
+
+#### 図で見る P via Conrad from below
+
+ここで扱っている `P via Conrad from below` は、Conrad 面に沿った誘導波でも、Conrad での臨界屈折波でもありません。
+地震学的には、「震源が Conrad 面上にある場合に、震源位置を Conrad 下側へごくわずかにずらした初期条件から出発し、下部地殻内を伝播してから折り返す P 波候補」です。
+
+この候補の初期波線と、current 実装で許されている最終形のイメージを図で書くと次のようになります。
+
+```text
+深さ 0 km   receiver
+                 *
+                  \
+                    \
+深さ 15 km  ----- Conrad ----- source *
+                                          |
+                                          * 15.0005 km  ← Conrad 下側へ微小に置き分けた震源初期位置
+                                            \
+                                             \
+深さ 25 km                         * 初期 turning point
+                                                \
+                                                 \
+深さ 35 km  ----- Moho -----        ここより下へは current 制約でも行けない
+```
+
+```text
+current 実装で起こっていること
+
+1. 震源が Conrad 上にある場合、震源位置を Conrad 下側へごくわずかにずらした初期波線を 1 本作る
+2. その初期波線は、Conrad の下側、すなわち下部地殻へ入射する P 波候補として扱う
+3. 反復では Conrad-Moho 間の下部地殻内で深く潜ること自体は許す
+4. ただし Moho より下の上部マントルへは入れない
+5. その結果、P via Conrad from below は
+     「Conrad 面上の震源から下部地殻へ入射し、下部地殻内で折り返して受振点へ向かう P 波候補」になる
+```
+
+#### この実装で扱わない波
+
+この section の `P via Conrad from below` は、次のような波を表しているわけではありません。
+
+- Conrad に沿った誘導波
+- Conrad での臨界屈折波
+- Conrad のごく近傍だけに拘束された境界波
+
+この実装で扱っているのは、直達波候補と、各層の内部へ入ってから折り返す層内折り返し波候補です。
+
+#### 検証結果を図表で言い直すと
+
+| 確認したこと | 何を見たか | 結果 | 判定 |
+| --- | --- | --- | --- |
+| 震源位置の微小上下分離は物理的に小さいか | 0.0005 km を P 波速度で走時換算 | 片道で約 $8.3 \times 10^{-5}$ から $9.2 \times 10^{-5}$ 秒 | 十分小さい |
+| P via Conrad from below は下部地殻を通る候補として破綻していないか | 最大深さ | 34.999 km | Moho より下へは落ちていない |
+| 見た目に不自然な候補波線が最終選択を支配していないか | step2-b の最終選択 | `pP via Moho from below`、residual 約 0.00446 s | 問題候補が勝ってはいない |
+| まだ足りない点は何か | 候補名どおり Conrad 面近傍だけに拘束されるか | Moho 直上まで潜る | そこまでは拘束していない |
+
+#### 物理的に十分かの current 検証
+
+不連続面近傍の震源に対する震源位置微小分離については、実装整合だけでなく、少なくとも次の 3 点を確認しておきます。
+
+- 震源位置の微小分離自体が物理量として十分小さいか
+- topology 制約が候補波線の通過層構成を壊していないか
+- 見た目に不自然な候補波線が最終選択を支配していないか
+
+今回の標準確認 case では、`boundary_source_split_distance_km = 5.0e-4 km` を使っています。
+この長さを source 直近の追加脚として見積もると、P 波速度で片道およそ $8.3 \times 10^{-5}$ から $9.2 \times 10^{-5}$ 秒の走時差に相当し、50 秒級の全走時に対しては無視できる大きさです。
+したがって、この処理は「別の物理位相を新たに導入する」というより、「震源が境界上にあるときの初期条件を上側と下側に分け、上部地殻側へ出る候補と下部地殻側へ入る候補を数値的に区別する」ための微小な初期条件分離と見なせます。
+
+一方で、これだけでは「family の物理的な意味が十分に保たれている」とまでは言えません。
+実際に boundary-source case を step1-c / 8.4 と step2-b / 9.1 で確認すると、`P via Conrad from below` は Moho の下へは落ちず、最大深さ 34.999 km で Conrad-Moho 間に保たれますが、Conrad 面直下のごく近傍だけを伝わるわけではなく、下部地殻内を Moho 直上まで深く進んでから折り返します。
+この候補波線は step1-c / 8.4 では `max_iterations_reached`、最終 objective residual は約 1.76 s で、今回の case では最良候補にもなっていません。
+step2-b / 9.1 でも最終選択は `pP via Moho from below` で、最終 residual は約 0.00446 s でした。
+
+この確認から言えることは次のとおりです。
+
+- current 実装は、震源位置の微小上下分離を入れても走時を実質的に汚さない
+- current 実装は、`via Conrad` 候補を少なくとも Moho より下へ崩さない
+- ただし current 実装は、`via Conrad from below` を「Conrad 面直下だけを伝わる波」としては拘束していない
+
+したがって、current 実装は「boundary 上の source を数値的に破綻なく扱う」という意味では物理 sanity check を通っていますが、「candidate 名が表す経路意味まで十分に物理拘束されている」とまではまだ言えません。
+完全版で満たしたいのは後者であり、そのためには `via Conrad` を Conrad-Moho 間全体ではなく、より狭い許容帯または層内更新規則で管理する必要があります。
+
+#### 現時点の方針を平易に言うと
+
+- 今の clamp は安全柵として残します。
+- そのうえで、boundary 近傍の短い脚は bending させず固定します。
+- さらに、source が boundary 上にある case は、震源位置を boundary の上側と下側へ微小に置き分けた別の候補波線を最初から用意します。
+- 最終的には M 回違反停止を主役にせず、「制約付きで直したあとにもう改善しない」ときに止める設計へ寄せます。
+
+#### どの確認セットで差分を見ればよいか
+
+- [step1-c / 8.4](#strategy-step1-c): 1 本ずつ seed を見ながら、source 近傍の脚と反復の動き方を確認する
+- [step2-b / 9.1](#strategy-step2-b): family ごとの candidate が、最終的にどこで止まり、どれが選ばれるかを確認する
+- [step2-c / 9.1](#strategy-step2-c): 上の 2 つを使って、「今は後段で押し戻している」ことと、「今後は短い脚を最初から rigid にしたい」ことをまとめて確認する
 
 <a id="strategy-step3"></a>
 ### 9.2 step3: Excel 情報から候補生成・打切り・収束・選択を制御する

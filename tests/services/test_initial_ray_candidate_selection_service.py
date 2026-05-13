@@ -11,6 +11,9 @@ from seismic_tomography.services.initial_ray_candidate_selection_service import 
 
 
 class FakeSeedRayTracer:
+    def __init__(self) -> None:
+        self.last_stop_reason = "converged"
+
     def create_ray_from_seed(self, initial_ray_path, observed_travel_time: float):
         residual_by_point_count = {2: 0.2, 5: 0.5, 7: 0.8}
         residual = residual_by_point_count[initial_ray_path.N]
@@ -63,3 +66,4 @@ def test_initial_ray_candidate_selection_service_picks_lowest_residual_candidate
     assert len(result.traced_candidates) == 3
     assert result.selected_candidate.name == "P direct"
     assert result.selected_candidate.final_residual == 0.2
+    assert all(candidate.stop_reason == "converged" for candidate in result.traced_candidates)

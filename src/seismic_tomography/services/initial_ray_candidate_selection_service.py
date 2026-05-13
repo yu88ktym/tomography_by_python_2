@@ -32,6 +32,7 @@ class TracedInitialRayCandidate:
     diagnostics: tuple[PseudoBendingIterationDiagnostic, ...]
     final_residual: float
     converged: bool
+    stop_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +66,7 @@ class InitialRayCandidateSelectionService:
                 final_residual = float(last_diagnostic.objective_residual)
             else:
                 final_residual = abs(final_ray_path.travel_time - float(observed_travel_time))
+            stop_reason = getattr(self.ray_tracer, "last_stop_reason", None)
             traced_candidates.append(
                 TracedInitialRayCandidate(
                     name=candidate.name,
@@ -74,6 +76,7 @@ class InitialRayCandidateSelectionService:
                     diagnostics=tuple(diagnostics),
                     final_residual=final_residual,
                     converged=False if last_diagnostic is None else bool(last_diagnostic.converged),
+                    stop_reason=None if stop_reason is None else str(stop_reason),
                 )
             )
 

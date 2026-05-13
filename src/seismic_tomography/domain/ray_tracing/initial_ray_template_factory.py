@@ -12,6 +12,7 @@ from seismic_tomography.domain.ray_path import RayPath
 
 Path3 = NDArray[np.float64]
 InitialRayTemplateKind = Literal["direct", "layer_dive", "turning", "headwave"]
+_DEFAULT_BOUNDARY_SOURCE_SPLIT_DISTANCE_KM = 5.0e-4
 
 
 def _as_point3(point: Point3) -> NDArray[np.float64]:
@@ -73,6 +74,7 @@ class InitialRayGenerationRule:
     target_discontinuity_name: str | None = None
     turning_depth_ratio: float | None = None
     anchor_discontinuity_name: str | None = None
+    surface_reflection: bool = False
 
     def __post_init__(self) -> None:
         normalized_name = str(self.name).strip()
@@ -138,8 +140,16 @@ class InitialRayTemplate:
 
 
 class InitialRayTemplateFactory:
-    def __init__(self, earth_model: EarthModel):
+    def __init__(
+        self,
+        earth_model: EarthModel,
+        boundary_source_split_distance_km: float = _DEFAULT_BOUNDARY_SOURCE_SPLIT_DISTANCE_KM,
+    ):
         self.earth_model = earth_model
+        self.boundary_source_split_distance_km = self._validate_non_negative_distance(
+            boundary_source_split_distance_km,
+            "boundary_source_split_distance_km",
+        )
 
     def create_templates(
         self,
@@ -154,16 +164,40 @@ class InitialRayTemplateFactory:
         for rule in rules:
             if not rule.enabled:
                 continue
-            templates.append(
-                InitialRayTemplate(
-                    name=rule.name,
-                    template_kind=rule.template_kind,
-                    anchor_points=self._insert_discontinuity_points(
-                        self._build_anchor_points(rule=rule, source=source, receiver=receiver)
-                    ),
+            for template_name, anchor_points in self._build_template_variants(
+                rule=rule,
+                source=source,
+                receiver=receiver,
+            ):
+                templates.append(
+                    InitialRayTemplate(
+                        name=template_name,
+                        template_kind=rule.template_kind,
+                        anchor_points=self._insert_discontinuity_points(anchor_points),
+                    )
                 )
-            )
         return templates
+
+    def _build_template_variants(
+        self,
+        rule: InitialRayGenerationRule,
+        source: NDArray[np.float64],
+        receiver: NDArray[np.float64],
+    ) -> list[tuple[str, NDArray[np.float64]]]:
+        anchor_points = self._build_anchor_points(rule=rule, source=source, receiver=receiver)
+        split_surface = self._source_split_surface(source)
+        if split_surface is None:
+            return [(rule.name, anchor_points)]
+        return [
+            (
+                f"{rule.name} from above",
+                self._inject_source_side_branch_point(anchor_points, source, split_surface, from_above=True),
+            ),
+            (
+                f"{rule.name} from below",
+                self._inject_source_side_branch_point(anchor_points, source, split_surface, from_above=False),
+            ),
+        ]
 
     def _build_anchor_points(
         self,
@@ -171,6 +205,8 @@ class InitialRayTemplateFactory:
         source: NDArray[np.float64],
         receiver: NDArray[np.float64],
     ) -> NDArray[np.float64]:
+        if rule.surface_reflection:
+            return self._build_surface_reflected_anchor_points(rule=rule, source=source, receiver=receiver)
         if rule.template_kind == "direct":
             return np.vstack((receiver, source))
         if rule.template_kind == "layer_dive":
@@ -191,6 +227,35 @@ class InitialRayTemplateFactory:
             discontinuity_name=str(rule.target_discontinuity_name),
         )
 
+    def _build_surface_reflected_anchor_points(
+        self,
+        rule: InitialRayGenerationRule,
+        source: NDArray[np.float64],
+        receiver: NDArray[np.float64],
+    ) -> NDArray[np.float64]:
+        if float(source[2]) <= 0.0:
+            raise ValueError("surface_reflection templates require a subsurface source")
+
+        reflection_point = np.array(
+            [source[0], source[1], 0.0],
+            dtype=np.float64,
+        )
+        reflected_rule = InitialRayGenerationRule(
+            name=rule.name,
+            template_kind=rule.template_kind,
+            enabled=rule.enabled,
+            target_discontinuity_name=rule.target_discontinuity_name,
+            turning_depth_ratio=rule.turning_depth_ratio,
+            anchor_discontinuity_name=rule.anchor_discontinuity_name,
+            surface_reflection=False,
+        )
+        reflected_subpath = self._build_anchor_points(
+            rule=reflected_rule,
+            source=reflection_point,
+            receiver=receiver,
+        )
+        return _collapse_consecutive_duplicate_points(np.vstack((reflected_subpath, source)))
+
     def _build_layer_dive_anchor_points(
         self,
         source: NDArray[np.float64],
@@ -205,7 +270,7 @@ class InitialRayTemplateFactory:
             dtype=np.float64,
         )
         layer_top_depth = self.earth_model.discontinuity_depth(discontinuity_name, horizontal_midpoint)
-        if layer_top_depth <= float(source[2]):
+        if layer_top_depth < float(source[2]) - self.boundary_source_split_distance_km:
             raise ValueError("layer_dive target_discontinuity_name must be deeper than the source depth")
 
         layer_bottom_depth = self._next_deeper_depth(
@@ -316,6 +381,42 @@ class InitialRayTemplateFactory:
             crossings.append((parameter, crossing_point))
         crossings.sort(key=lambda item: item[0])
         return crossings
+
+    def _source_split_surface(self, source: NDArray[np.float64]):
+        if self.boundary_source_split_distance_km <= 0.0:
+            return None
+        closest_surface = None
+        closest_distance = np.inf
+        for surface in self.earth_model.discontinuities:
+            distance = abs(float(source[2]) - float(surface.depth_at(source[:2])))
+            if distance > self.boundary_source_split_distance_km:
+                continue
+            if distance < closest_distance:
+                closest_distance = distance
+                closest_surface = surface
+        return closest_surface
+
+    def _inject_source_side_branch_point(
+        self,
+        anchor_points: NDArray[np.float64],
+        source: NDArray[np.float64],
+        surface,
+        *,
+        from_above: bool,
+    ) -> NDArray[np.float64]:
+        branch_point = source.copy()
+        offset = self.boundary_source_split_distance_km
+        branch_point[2] = float(surface.depth_at(source[:2])) + (-offset if from_above else offset)
+        return _collapse_consecutive_duplicate_points(
+            np.vstack((anchor_points[:-1], branch_point, anchor_points[-1]))
+        )
+
+    @staticmethod
+    def _validate_non_negative_distance(value: float, parameter_name: str) -> float:
+        distance = float(value)
+        if not np.isfinite(distance) or distance < 0.0:
+            raise ValueError(f"{parameter_name} must be a non-negative finite number")
+        return distance
 
     def _intersection_parameter_with_surface(
         self,

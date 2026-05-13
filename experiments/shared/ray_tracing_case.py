@@ -124,6 +124,9 @@ class SolverCaseSettings:
     max_point_count: int = 256
     pseudo_bending_epsilon: float = 1.0e-12
     pseudo_bending_fixed_point_steps: int = 3
+    topology_violation_streak_limit: int = 3
+    min_subdividable_segment_length_km: float = 5.0e-4
+    boundary_source_split_distance_km: float = 5.0e-4
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -144,35 +147,50 @@ class SolverCaseSettings:
             max_point_count=self.max_point_count,
             pseudo_bending_epsilon=self.pseudo_bending_epsilon,
             pseudo_bending_fixed_point_steps=self.pseudo_bending_fixed_point_steps,
+            topology_violation_streak_limit=self.topology_violation_streak_limit,
+            min_subdividable_segment_length_km=self.min_subdividable_segment_length_km,
         )
 
     @classmethod
     def from_mapping(cls, raw: Mapping[str, object] | None) -> SolverCaseSettings:
         if raw is None:
             return cls()
+        defaults = cls()
         return cls(
-            max_iterations=_as_int(raw.get("max_iterations", cls.max_iterations), "solver.max_iterations"),
-            update_scale_start=_as_float(raw.get("update_scale_start", cls.update_scale_start), "solver.update_scale_start"),
-            update_scale_end=_as_float(raw.get("update_scale_end", cls.update_scale_end), "solver.update_scale_end"),
+            max_iterations=_as_int(raw.get("max_iterations", defaults.max_iterations), "solver.max_iterations"),
+            update_scale_start=_as_float(raw.get("update_scale_start", defaults.update_scale_start), "solver.update_scale_start"),
+            update_scale_end=_as_float(raw.get("update_scale_end", defaults.update_scale_end), "solver.update_scale_end"),
             convergence_tolerance=_as_float(
-                raw.get("convergence_tolerance", cls.convergence_tolerance),
+                raw.get("convergence_tolerance", defaults.convergence_tolerance),
                 "solver.convergence_tolerance",
             ),
             ray_tracing_convergence_mode=normalize_ray_tracing_convergence_mode(
-                raw.get("ray_tracing_convergence_mode", cls.ray_tracing_convergence_mode)
+                raw.get("ray_tracing_convergence_mode", defaults.ray_tracing_convergence_mode)
             ),
             initial_turning_depth_ratio=_as_float(
-                raw.get("initial_turning_depth_ratio", cls.initial_turning_depth_ratio),
+                raw.get("initial_turning_depth_ratio", defaults.initial_turning_depth_ratio),
                 "solver.initial_turning_depth_ratio",
             ),
-            max_point_count=_as_int(raw.get("max_point_count", cls.max_point_count), "solver.max_point_count"),
+            max_point_count=_as_int(raw.get("max_point_count", defaults.max_point_count), "solver.max_point_count"),
             pseudo_bending_epsilon=_as_float(
-                raw.get("pseudo_bending_epsilon", cls.pseudo_bending_epsilon),
+                raw.get("pseudo_bending_epsilon", defaults.pseudo_bending_epsilon),
                 "solver.pseudo_bending_epsilon",
             ),
             pseudo_bending_fixed_point_steps=_as_int(
-                raw.get("pseudo_bending_fixed_point_steps", cls.pseudo_bending_fixed_point_steps),
+                raw.get("pseudo_bending_fixed_point_steps", defaults.pseudo_bending_fixed_point_steps),
                 "solver.pseudo_bending_fixed_point_steps",
+            ),
+            topology_violation_streak_limit=_as_int(
+                raw.get("topology_violation_streak_limit", defaults.topology_violation_streak_limit),
+                "solver.topology_violation_streak_limit",
+            ),
+            min_subdividable_segment_length_km=_as_float(
+                raw.get("min_subdividable_segment_length_km", defaults.min_subdividable_segment_length_km),
+                "solver.min_subdividable_segment_length_km",
+            ),
+            boundary_source_split_distance_km=_as_float(
+                raw.get("boundary_source_split_distance_km", defaults.boundary_source_split_distance_km),
+                "solver.boundary_source_split_distance_km",
             ),
         )
 

@@ -22,6 +22,15 @@ DEFAULT_CASE_JSON_PATH = (
     / "conrad_moho_seed_iteration.json"
 )
 
+BOUNDARY_SOURCE_CASE_JSON_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "experiments"
+    / "test_step1"
+    / "c_pseudo_bending_and_snell"
+    / "cases"
+    / "conrad_boundary_source_branch_split.json"
+)
+
 
 def test_run_case_traces_each_seed_independently() -> None:
     result = run_case(DEFAULT_CASE_JSON_PATH)
@@ -72,6 +81,24 @@ def test_create_case_figure_renders_without_gui() -> None:
     viewer = figure._step1_candidate_iteration_viewer
     assert viewer.result.candidate_name == "P direct"
     assert "candidate: P direct" in viewer.info_text.get_text()
+    assert "stop_reason: converged" in viewer.info_text.get_text()
+    plt.close(figure)
+
+
+def test_step1_c_boundary_source_case_shows_branch_split_in_viewer() -> None:
+    result = run_case(BOUNDARY_SOURCE_CASE_JSON_PATH)
+
+    assert [candidate.candidate_name for candidate in result.candidate_results[:2]] == [
+        "P direct from above",
+        "P direct from below",
+    ]
+
+    figure = create_case_figure(result)
+    viewer = figure._step1_candidate_iteration_viewer
+
+    assert viewer.result.candidate_name == "P direct from above"
+    assert "source_branch: from above" in viewer.info_text.get_text()
+    assert "branch_split_dist: 0.000500 km" in viewer.info_text.get_text()
     plt.close(figure)
 
 
