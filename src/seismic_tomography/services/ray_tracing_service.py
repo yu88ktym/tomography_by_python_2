@@ -74,7 +74,10 @@ class RayTracingService:
             and isinstance(tracer, PseudoBendingAndSnellRayTracingFactory)
         ):
             rules = self._build_default_initial_ray_generation_rules(source=source, phase_name=resolved_phase_name)
-            templates = InitialRayTemplateFactory(self.earth_model).create_templates(
+            templates = InitialRayTemplateFactory(
+                self.earth_model,
+                boundary_source_split_distance_km=self.settings.ray_tracing_advanced_settings.boundary_source_split_distance_km,
+            ).create_templates(
                 source_point=source,
                 receiver_point=receiver,
                 rules=rules,
@@ -193,6 +196,7 @@ class RayTracingService:
                 pseudo_bending_epsilon=self.settings.ray_tracing_advanced_settings.pseudo_bending_epsilon,
                 pseudo_bending_fixed_point_steps=self.settings.ray_tracing_advanced_settings.pseudo_bending_fixed_point_steps,
                 topology_violation_streak_limit=self.settings.ray_tracing_advanced_settings.topology_violation_streak_limit,
+                min_subdividable_segment_length_km=self.settings.ray_tracing_advanced_settings.min_subdividable_segment_length_km,
             )
 
         raise ValueError(f"Unsupported ray solver algorithm: {self.settings.ray_solver_algorithm}")

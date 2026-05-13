@@ -64,7 +64,10 @@ def run_case(case_path: Path = DEFAULT_CASE_PATH) -> TemplatePreviewResult:
     case = load_step2_case(case_path)
     earth_model = case.build_earth_model()
     templates = tuple(
-        InitialRayTemplateFactory(earth_model).create_templates(
+        InitialRayTemplateFactory(
+            earth_model,
+            boundary_source_split_distance_km=case.solver.boundary_source_split_distance_km,
+        ).create_templates(
             source_point=case.source,
             receiver_point=case.receiver,
             rules=case.build_generation_rules(),
@@ -212,6 +215,7 @@ class Step2InitialRayFamilyViewer:
             f"current_phase_family: {self.current_phase_name}",
             f"propagation_phase: {self.case.propagation_phase}",
             f"template_count: {len(self.current_templates)}",
+            f"branch_split_dist: {self.case.solver.boundary_source_split_distance_km:.6f} km",
             f"available_phase_families: {', '.join(self.phase_names)}",
             "controls: up/down to switch phase family",
             f"family: {self._family_description()}",

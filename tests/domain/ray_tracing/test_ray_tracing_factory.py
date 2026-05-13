@@ -723,7 +723,7 @@ def test_pseudo_bending_clamps_via_conrad_candidate_inside_conrad_moho_layer(mon
     assert float(np.max(movable_depths)) < 35.0
 
 
-def test_iterate_ray_path_stops_after_repeated_topology_violations(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_iterate_ray_path_stops_after_repeated_projected_no_progress(monkeypatch: pytest.MonkeyPatch) -> None:
     earth_model = EarthModel.from_depth_profile(
         depths=[0.0, 15.0, 35.0, 120.0],
         p_velocities=[5.3, 5.8, 7.7, 7.7],
@@ -773,8 +773,73 @@ def test_iterate_ray_path_stops_after_repeated_topology_violations(monkeypatch: 
 
     diagnostics = factory.iterate_ray_path(ray_path, observed_travel_time=50.6)
 
-    assert len(diagnostics) == 2
+    assert len(diagnostics) == 3
     assert all(diagnostic.converged is False for diagnostic in diagnostics)
-    assert factory.last_stop_reason == "topology_violation_stall"
+    assert factory.last_stop_reason == "projected_no_progress_stall"
     movable_depths = ray_path.ray_path[1:-1, 2][factory._movable_point_mask(ray_path)]
     assert float(np.max(movable_depths)) < 35.0
+
+
+def test_insertable_segment_mask_skips_short_source_boundary_leg() -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 15.0, 35.0, 120.0],
+        p_velocities=[5.3, 5.8, 7.7, 7.7],
+        s_velocities=[3.0, 3.4, 4.4, 4.4],
+        discontinuities=(
+            FixedDepthDiscontinuity(name="conrad", depth=15.0),
+            FixedDepthDiscontinuity(name="moho", depth=35.0),
+        ),
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(
+        earth_model=earth_model,
+        max_iterations=1,
+        min_subdividable_segment_length_km=1.0e-3,
+    )
+    ray_path = RayPath.from_endpoints(
+        source=np.array([10.0, 0.0, 15.0003]),
+        receiver=np.array([0.0, 0.0, 0.0]),
+        phase="P",
+    )
+
+    factory._add_discontinuities_cross_point(ray_path)
+
+    insertable_mask = factory._insertable_segment_mask(ray_path)
+
+    assert ray_path.N == 3
+    assert insertable_mask.tolist() == [True, False]
+
+
+def test_movable_point_mask_freezes_points_inside_short_source_boundary_leg() -> None:
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 15.0, 35.0, 120.0],
+        p_velocities=[5.3, 5.8, 7.7, 7.7],
+        s_velocities=[3.0, 3.4, 4.4, 4.4],
+        discontinuities=(
+            FixedDepthDiscontinuity(name="conrad", depth=15.0),
+            FixedDepthDiscontinuity(name="moho", depth=35.0),
+        ),
+    )
+    factory = PseudoBendingAndSnellRayTracingFactory(
+        earth_model=earth_model,
+        max_iterations=1,
+        min_subdividable_segment_length_km=1.0e-3,
+    )
+    ray_path = RayPath(
+        phase="P",
+        receiver=np.array([0.0, 0.0, 0.0]),
+        source=np.array([10.0, 0.0, 15.0003]),
+        discontinuity_cross_index=np.array([1], dtype=np.int64),
+        ray_path=np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [9.99980000399992, 0.0, 15.0],
+                [9.99990000199996, 0.0, 15.00015],
+                [10.0, 0.0, 15.0003],
+            ],
+            dtype=np.float64,
+        ),
+    )
+
+    movable_mask = factory._movable_point_mask(ray_path)
+
+    assert movable_mask.tolist() == [False, False]

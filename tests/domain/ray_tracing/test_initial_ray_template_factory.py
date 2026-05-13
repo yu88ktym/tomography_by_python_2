@@ -194,3 +194,50 @@ def test_surface_reflection_template_adds_reflection_point_and_source_side_famil
         ),
         atol=1.0e-10,
     )
+
+
+def test_template_factory_splits_direct_template_when_source_is_near_discontinuity() -> None:
+    factory = InitialRayTemplateFactory(_build_earth_model())
+    source = np.array([12.0, 0.0, 15.0], dtype=np.float64)
+    receiver = np.array([0.0, 0.0, 0.0], dtype=np.float64)
+
+    templates = factory.create_templates(
+        source_point=source,
+        receiver_point=receiver,
+        rules=[InitialRayGenerationRule(name="P direct", template_kind="direct")],
+    )
+
+    assert [template.name for template in templates] == [
+        "P direct from above",
+        "P direct from below",
+    ]
+    assert float(templates[0].anchor_points[-2, 2]) < 15.0
+    assert float(templates[1].anchor_points[-2, 2]) > 15.0
+    np.testing.assert_allclose(templates[0].anchor_points[-1], source)
+    np.testing.assert_allclose(templates[1].anchor_points[-1], source)
+
+
+def test_layer_dive_template_splits_when_source_is_on_target_boundary() -> None:
+    factory = InitialRayTemplateFactory(_build_earth_model())
+    source = np.array([12.0, 0.0, 15.0], dtype=np.float64)
+    receiver = np.array([0.0, 0.0, 0.0], dtype=np.float64)
+
+    templates = factory.create_templates(
+        source_point=source,
+        receiver_point=receiver,
+        rules=[
+            InitialRayGenerationRule(
+                name="P via Conrad",
+                template_kind="layer_dive",
+                target_discontinuity_name="conrad",
+            )
+        ],
+    )
+
+    assert [template.name for template in templates] == [
+        "P via Conrad from above",
+        "P via Conrad from below",
+    ]
+    assert all(template.anchor_points.shape[0] >= 3 for template in templates)
+    assert float(templates[0].anchor_points[-2, 2]) < 15.0
+    assert float(templates[1].anchor_points[-2, 2]) > 15.0

@@ -256,6 +256,7 @@ class CandidateTraceResult:
     snapshots: tuple[CandidateIterationSnapshot, ...]
     final_objective_residual: float
     converged: bool
+    stop_reason: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,7 +280,7 @@ def _style_for(candidate_name: str, template_kind: str) -> tuple[str, str]:
 
 
 def _candidate_hint(candidate_name: str) -> str:
-    normalized_name = candidate_name.lower()
+    normalized_name = _candidate_base_name(candidate_name).lower()
     if "direct" in normalized_name:
         return "straight seed from receiver to source"
     if "conrad" in normalized_name:
@@ -287,6 +288,34 @@ def _candidate_hint(candidate_name: str) -> str:
     if "moho" in normalized_name:
         return "one dive into the layer below Moho"
     return "independent seed traced with pseudo-bending + Snell"
+
+
+def _candidate_base_name(candidate_name: str) -> str:
+    if candidate_name.endswith(" from above"):
+        return candidate_name[: -len(" from above")]
+    if candidate_name.endswith(" from below"):
+        return candidate_name[: -len(" from below")]
+    return candidate_name
+
+
+def _candidate_branch_label(candidate_name: str) -> str:
+    if candidate_name.endswith(" from above"):
+        return "from above"
+    if candidate_name.endswith(" from below"):
+        return "from below"
+    return "none"
+
+
+def _stop_reason_label(stop_reason: str | None) -> str:
+    if stop_reason == "converged":
+        return "converged"
+    if stop_reason == "projected_no_progress_stall":
+        return "projected no progress after topology projection"
+    if stop_reason == "max_iterations_reached":
+        return "max iterations reached"
+    if stop_reason is None:
+        return "unknown"
+    return stop_reason
 
 
 def _convergence_plot_labels(convergence_mode: str) -> tuple[str, str, str, str]:
@@ -378,13 +407,17 @@ def _trace_one_candidate(case: Step1PseudoBendingAndSnellCase, earth_model: Eart
         snapshots=snapshots,
         final_objective_residual=float(final_snapshot.objective_residual),
         converged=bool(final_snapshot.converged),
+        stop_reason=None if ray_tracer.last_stop_reason is None else str(ray_tracer.last_stop_reason),
     )
 
 
 def run_case(case_path: Path = DEFAULT_CASE_PATH) -> PseudoBendingAndSnellCaseResult:
     case = load_step1_case(case_path)
     earth_model = case.build_earth_model()
-    templates = InitialRayTemplateFactory(earth_model).create_templates(
+    templates = InitialRayTemplateFactory(
+        earth_model,
+        boundary_source_split_distance_km=case.solver.boundary_source_split_distance_km,
+    ).create_templates(
         source_point=case.source,
         receiver_point=case.receiver,
         rules=case.build_generation_rules(),
@@ -660,16 +693,19 @@ class Step1CandidateIterationViewer:
             f"phase: {self.case.phase}",
             f"seed_index: {self.current_result_index + 1}/{len(self.results)}",
             f"candidate: {self.result.candidate_name}",
+            f"source_branch: {_candidate_branch_label(self.result.candidate_name)}",
             f"template_kind: {self.result.template_kind}",
             f"candidate_meaning: {_candidate_hint(self.result.candidate_name)}",
             "",
             f"convergence_mode: {self.case.solver.ray_tracing_convergence_mode}",
+            f"branch_split_dist: {self.case.solver.boundary_source_split_distance_km:.6f} km",
             f"iteration: {snapshot.iteration}/{len(self.result.snapshots) - 1}",
             f"current_points: {snapshot.ray_path.shape[0]}",
             f"subdivisions: {snapshot.subdivision_count}",
             f"added_midpoints: {snapshot.added_middle_points}",
             f"update_scale: {self._format_value(snapshot.update_scale)}",
             f"converged: {snapshot.converged}",
+            f"stop_reason: {_stop_reason_label(self.result.stop_reason)}",
             "",
             f"observed_tt: {self._format_value(self.case.observed_travel_time)} s",
             f"current_tt: {self._format_value(snapshot.theoretical_travel_time)} s",

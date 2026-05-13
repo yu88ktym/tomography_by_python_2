@@ -28,6 +28,8 @@ def build_settings(
     pseudo_bending_epsilon: float = 1.0e-12,
     pseudo_bending_fixed_point_steps: int = 2,
     topology_violation_streak_limit: int = 3,
+    min_subdividable_segment_length_km: float = 5.0e-4,
+    boundary_source_split_distance_km: float = 5.0e-4,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         ray_solver_algorithm=ray_solver_algorithm,
@@ -43,6 +45,8 @@ def build_settings(
             pseudo_bending_epsilon=pseudo_bending_epsilon,
             pseudo_bending_fixed_point_steps=pseudo_bending_fixed_point_steps,
             topology_violation_streak_limit=topology_violation_streak_limit,
+            min_subdividable_segment_length_km=min_subdividable_segment_length_km,
+            boundary_source_split_distance_km=boundary_source_split_distance_km,
         ),
     )
 
@@ -206,6 +210,7 @@ def test_build_ray_tracer_uses_ray_tracing_constants_from_settings() -> None:
             pseudo_bending_epsilon=1.0e-10,
             pseudo_bending_fixed_point_steps=5,
             topology_violation_streak_limit=7,
+            min_subdividable_segment_length_km=2.5e-4,
         ),
     )
     service = RayTracingService(
@@ -229,6 +234,7 @@ def test_build_ray_tracer_uses_ray_tracing_constants_from_settings() -> None:
     assert tracer.pseudo_bending_epsilon == pytest.approx(1.0e-10)
     assert tracer.pseudo_bending_fixed_point_steps == 5
     assert tracer.topology_violation_streak_limit == 7
+    assert tracer.min_subdividable_segment_length_km == pytest.approx(2.5e-4)
 
 
 def test_trace_ray_uses_step2_candidate_family_for_pseudo_bending_solver() -> None:
@@ -327,3 +333,42 @@ def test_trace_ray_accepts_pp_phase_and_generates_surface_reflection_family() ->
     assert all(seed.phase == "P" for seed in spy_solver.seed_paths)
     assert [seed.N for seed in spy_solver.seed_paths] == [3, 6, 8]
     assert all(any(np.isclose(seed.ray_path[1:-1, 2], 0.0)) for seed in spy_solver.seed_paths)
+
+
+def test_trace_ray_uses_boundary_source_split_distance_for_candidate_generation() -> None:
+    class SpyStep2Tracer(PseudoBendingAndSnellRayTracingFactory):
+        def __init__(self, earth_model: EarthModel):
+            super().__init__(earth_model=earth_model, max_iterations=1)
+            self.seed_paths: list[RayPath] = []
+
+        def create_ray_from_seed(self, initial_ray_path: RayPath, observed_travel_time: float | None = None):
+            self.seed_paths.append(initial_ray_path)
+            return initial_ray_path, ()
+
+    earth_model = EarthModel.from_depth_profile(
+        depths=[0.0, 15.0, 35.0, 120.0],
+        p_velocities=[5.3, 5.8, 7.7, 7.7],
+        s_velocities=[3.0, 3.4, 4.4, 4.4],
+        discontinuities=(
+            FixedDepthDiscontinuity(name="conrad", depth=15.0),
+            FixedDepthDiscontinuity(name="moho", depth=35.0),
+        ),
+    )
+    spy_solver = SpyStep2Tracer(earth_model)
+    service = RayTracingService(
+        earth_model=earth_model,
+        ray_solver=spy_solver,
+        sources=[],
+        receivers=[],
+        settings=build_settings(boundary_source_split_distance_km=5.0e-4),
+    )
+
+    ray_path = service.trace_ray(
+        source=np.array([12.0, 0.0, 15.0]),
+        receiver=np.array([0.0, 0.0, 0.0]),
+        phase="P",
+        observed_travel_time=12.5,
+    )
+
+    assert isinstance(ray_path, RayPath)
+    assert len(spy_solver.seed_paths) == 4

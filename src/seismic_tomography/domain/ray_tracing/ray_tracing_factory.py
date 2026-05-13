@@ -154,6 +154,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         pseudo_bending_epsilon: float = _DEFAULT_RAY_TRACING_ADVANCED_SETTINGS.pseudo_bending_epsilon,
         pseudo_bending_fixed_point_steps: int = _DEFAULT_RAY_TRACING_ADVANCED_SETTINGS.pseudo_bending_fixed_point_steps,
         topology_violation_streak_limit: int = _DEFAULT_RAY_TRACING_ADVANCED_SETTINGS.topology_violation_streak_limit,
+        min_subdividable_segment_length_km: float = _DEFAULT_RAY_TRACING_ADVANCED_SETTINGS.min_subdividable_segment_length_km,
     ):
         super().__init__(earth_model=earth_model, max_iterations=max_iterations)
         self.update_scale_start = self._validate_update_scale(update_scale_start, "update_scale_start")
@@ -173,6 +174,10 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
             topology_violation_streak_limit,
             "topology_violation_streak_limit",
         )
+        self.min_subdividable_segment_length_km = self._validate_non_negative_scalar(
+            min_subdividable_segment_length_km,
+            "min_subdividable_segment_length_km",
+        )
         self.last_update_scale = self.update_scale_start
         self.last_residual = np.inf
         self.last_residual_delta = np.inf
@@ -183,8 +188,8 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         self.last_stop_reason: str | None = None
         self._last_insert_segment_mask: NDArray[np.bool_] | None = None
         self.last_constraint_violation_count = 0
-        self._constraint_violation_streak = 0
-        self._max_constraint_violation_streak = self.topology_violation_streak_limit
+        self._projected_no_progress_streak = 0
+        self._max_projected_no_progress_streak = self.topology_violation_streak_limit
         self._segment_lower_surfaces: list[object | None] | None = None
         self._segment_upper_surfaces: list[object | None] | None = None
         self._model_depth_upper_bound = self._resolve_model_depth_upper_bound()
@@ -252,7 +257,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         self.last_theoretical_travel_time = np.inf
         self.last_objective_residual = np.inf
         self.last_constraint_violation_count = 0
-        self._constraint_violation_streak = 0
+        self._projected_no_progress_streak = 0
         self.last_stop_reason = None
         self._last_insert_segment_mask = None
         self._initialize_segment_constraints(ray_path)
@@ -303,10 +308,10 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
                 np.inf if previous_iteration_metric is None else abs(previous_iteration_metric - convergence_metric)
             )
             relative_residual_delta = self._relative_residual_delta(previous_iteration_metric, convergence_metric)
-            if self.last_constraint_violation_count > 0:
-                self._constraint_violation_streak += 1
+            if self._is_projected_no_progress_iteration(residual_delta):
+                self._projected_no_progress_streak += 1
             else:
-                self._constraint_violation_streak = 0
+                self._projected_no_progress_streak = 0
             self.convergence = bool(
                 residual_delta <= self.convergence_tolerance and self.last_constraint_violation_count == 0
             )
@@ -338,8 +343,8 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
                     convergence_mode=self.ray_tracing_convergence_mode,
                 )
             )
-            if self._constraint_violation_streak >= self._max_constraint_violation_streak:
-                self.last_stop_reason = "topology_violation_stall"
+            if self._projected_no_progress_streak >= self._max_projected_no_progress_streak:
+                self.last_stop_reason = "projected_no_progress_stall"
                 break
             if self._check_convergence():
                 self.last_stop_reason = "converged"
@@ -352,6 +357,13 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         ray_path.cal_travel_time(self.earth_model)
         self.last_elapsed_seconds = perf_counter() - started_at
         return diagnostics
+
+    def _is_projected_no_progress_iteration(self, residual_delta: float) -> bool:
+        if self.last_constraint_violation_count == 0:
+            return False
+        if not np.isfinite(residual_delta):
+            return False
+        return bool(residual_delta <= self.convergence_tolerance)
     
     def _snell_law(self, ray_path: RayPath) -> None:
         """
@@ -688,6 +700,9 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         if segment_count <= 0:
             return np.zeros(0, dtype=bool)
         insertable = np.ones(segment_count, dtype=bool)
+        rigid_segment_mask = self._rigid_segment_mask(ray_path)
+        if rigid_segment_mask.size > 0:
+            insertable[rigid_segment_mask] = False
         if ray_path.discontinuity_cross_index is None:
             return insertable
 
@@ -721,9 +736,65 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
 
     def _movable_point_mask(self, ray_path: RayPath) -> NDArray[np.bool_]:
         interior_indices = np.arange(1, ray_path.N - 1, dtype=np.int64)
+        movable = np.ones(interior_indices.shape[0], dtype=bool)
         if ray_path.discontinuity_cross_index is None:
-            return np.ones(interior_indices.shape[0], dtype=bool)
-        return ~np.isin(interior_indices, ray_path.discontinuity_cross_index)
+            rigid_segment_mask = self._rigid_segment_mask(ray_path)
+            if rigid_segment_mask.size == 0:
+                return movable
+            for local_index, global_index in enumerate(interior_indices):
+                if rigid_segment_mask[global_index - 1] or rigid_segment_mask[global_index]:
+                    movable[local_index] = False
+            return movable
+
+        movable &= ~np.isin(interior_indices, ray_path.discontinuity_cross_index)
+        rigid_segment_mask = self._rigid_segment_mask(ray_path)
+        if rigid_segment_mask.size == 0:
+            return movable
+        for local_index, global_index in enumerate(interior_indices):
+            if rigid_segment_mask[global_index - 1] or rigid_segment_mask[global_index]:
+                movable[local_index] = False
+        return movable
+
+    def _boundary_vertex_indices(self, ray_path: RayPath) -> NDArray[np.int64] | None:
+        if ray_path.discontinuity_cross_index is not None:
+            return np.asarray(ray_path.discontinuity_cross_index, dtype=np.int64)
+        return self._detect_boundary_vertex_indices(ray_path.ray_path)
+
+    def _rigid_segment_mask(self, ray_path: RayPath) -> NDArray[np.bool_]:
+        segment_count = ray_path.N - 1
+        rigid = np.zeros(segment_count, dtype=bool)
+        if segment_count <= 0 or self.min_subdividable_segment_length_km <= 0.0:
+            return rigid
+
+        boundary_indices = self._boundary_vertex_indices(ray_path)
+        if boundary_indices is None or boundary_indices.size == 0:
+            return rigid
+
+        path = ray_path.ray_path
+        source_leg_length = 0.0
+        for segment_index in range(segment_count - 1, -1, -1):
+            source_leg_length += self._segment_length(path[segment_index], path[segment_index + 1])
+            if np.any(boundary_indices == segment_index):
+                if source_leg_length <= self.min_subdividable_segment_length_km:
+                    rigid[segment_index:] = True
+                break
+
+        receiver_leg_length = 0.0
+        for segment_index in range(segment_count):
+            receiver_leg_length += self._segment_length(path[segment_index], path[segment_index + 1])
+            if np.any(boundary_indices == segment_index + 1):
+                if receiver_leg_length <= self.min_subdividable_segment_length_km:
+                    rigid[: segment_index + 1] = True
+                break
+
+        return rigid
+
+    def _segment_length(
+        self,
+        start_point: NDArray[np.float64],
+        end_point: NDArray[np.float64],
+    ) -> float:
+        return float(np.linalg.norm(np.asarray(end_point, dtype=np.float64) - np.asarray(start_point, dtype=np.float64)))
 
     def _compute_pseudo_bending_points(
         self,
