@@ -95,6 +95,8 @@ def test_settings_from_mapping_reads_nested_ray_tracing_advanced_settings() -> N
                 "pseudo_bending_epsilon": 1.0e-10,
                 "pseudo_bending_fixed_point_steps": 4,
                 "topology_violation_streak_limit": 6,
+                "min_subdividable_segment_length_km": 2.5e-4,
+                "boundary_source_split_distance_km": 7.5e-4,
             },
         }
     )
@@ -104,6 +106,8 @@ def test_settings_from_mapping_reads_nested_ray_tracing_advanced_settings() -> N
         pseudo_bending_epsilon=1.0e-10,
         pseudo_bending_fixed_point_steps=4,
         topology_violation_streak_limit=6,
+        min_subdividable_segment_length_km=2.5e-4,
+        boundary_source_split_distance_km=7.5e-4,
     )
 
 

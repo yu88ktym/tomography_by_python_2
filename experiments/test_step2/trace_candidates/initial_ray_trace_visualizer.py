@@ -95,7 +95,7 @@ def _candidate_annotation_lines() -> tuple[str, ...]:
 
 
 def _candidate_hint(candidate_name: str) -> str:
-    normalized_name = candidate_name.lower()
+    normalized_name = _candidate_base_name(candidate_name).lower()
     if normalized_name == "p direct":
         return "direct, no reflection"
     if normalized_name == "pp direct":
@@ -105,6 +105,34 @@ def _candidate_hint(candidate_name: str) -> str:
     if "moho" in normalized_name:
         return "Moho-side turning"
     return "independent candidate"
+
+
+def _candidate_base_name(candidate_name: str) -> str:
+    if candidate_name.endswith(" from above"):
+        return candidate_name[: -len(" from above")]
+    if candidate_name.endswith(" from below"):
+        return candidate_name[: -len(" from below")]
+    return candidate_name
+
+
+def _candidate_source_branch_label(candidate_name: str) -> str:
+    if candidate_name.endswith(" from above"):
+        return "from above"
+    if candidate_name.endswith(" from below"):
+        return "from below"
+    return "none"
+
+
+def _stop_reason_label(stop_reason: str | None) -> str:
+    if stop_reason == "converged":
+        return "converged"
+    if stop_reason == "projected_no_progress_stall":
+        return "projected no progress after topology projection"
+    if stop_reason == "max_iterations_reached":
+        return "max iterations reached"
+    if stop_reason is None:
+        return "unknown"
+    return stop_reason
 
 
 def _objective_residual(theoretical_travel_time: float, observed_travel_time: float) -> float:
@@ -202,8 +230,8 @@ def _short_convergence_mode(convergence_mode: str) -> str:
 def _candidate_state_label(candidate: TracedInitialRayCandidate, topology_violation_streak_limit: int) -> str:
     if candidate.stop_reason == "converged":
         return "converged"
-    if candidate.stop_reason == "topology_violation_stall":
-        return f"stalled by topology guard ({topology_violation_streak_limit})"
+    if candidate.stop_reason == "projected_no_progress_stall":
+        return f"stalled after projected no progress ({topology_violation_streak_limit})"
     if candidate.stop_reason == "max_iterations_reached":
         return "stopped at max iterations"
     if candidate.converged:
@@ -217,7 +245,10 @@ def run_case(case_path: Path = DEFAULT_CASE_PATH) -> TraceCandidateCaseResult:
         raise ValueError("step2-b trace candidate case requires observed_travel_time")
 
     earth_model = case.build_earth_model()
-    templates = InitialRayTemplateFactory(earth_model).create_templates(
+    templates = InitialRayTemplateFactory(
+        earth_model,
+        boundary_source_split_distance_km=case.solver.boundary_source_split_distance_km,
+    ).create_templates(
         source_point=case.source,
         receiver_point=case.receiver,
         rules=case.build_generation_rules(),
@@ -489,12 +520,15 @@ class Step2CandidateIterationViewer:
             f"candidate {self.current_result_index + 1}/{len(self.results)}: {self.result.traced_candidate.name}",
             f"kind/rank: {self.result.traced_candidate.template_kind}, {self.rank_by_candidate_name[self.result.traced_candidate.name]}/{len(self.results)}",
             f"meaning: {_candidate_hint(self.result.traced_candidate.name)}",
+            f"source_branch: {_candidate_source_branch_label(self.result.traced_candidate.name)}",
             f"selected: {selected_candidate.name}",
             f"selected_res: {self._format_value(selected_candidate.final_residual)} s",
             f"current_final_res: {self._format_value(self.result.traced_candidate.final_residual)} s",
             f"state: {_candidate_state_label(self.result.traced_candidate, self.case.solver.topology_violation_streak_limit)}",
+            f"stop_reason: {_stop_reason_label(self.result.traced_candidate.stop_reason)}",
             "",
             f"mode: {_short_convergence_mode(self.case.solver.ray_tracing_convergence_mode)}",
+            f"branch_split_dist: {self.case.solver.boundary_source_split_distance_km:.6f} km",
             f"iter: {snapshot.iteration}/{len(self.result.snapshots) - 1}",
             f"points/subdiv: {snapshot.ray_path.shape[0]} / {snapshot.subdivision_count}",
             f"midpoints: {snapshot.added_middle_points}",

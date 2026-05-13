@@ -264,6 +264,12 @@ current の runnable program は、直感的に追いやすいように直接 `.
    cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py --no-show --save-path output/step1_c_pseudo_bending_and_snell.png
    ```
 
+   boundary 近傍 source の branch split を確認したい場合:
+
+   ```bash
+   cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py --case-path experiments/test_step1/c_pseudo_bending_and_snell/cases/conrad_boundary_source_branch_split.json
+   ```
+
 ### 7.2 step2 以降の runnable programs
 
 以下は step2 以降の current entrypoint です。
@@ -330,6 +336,12 @@ cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/trac
 cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py --no-show --save-path output/step2_b_trace_candidates.png
 ```
 
+boundary 近傍 source の branch split と stop reason 表示を確認したい場合:
+
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py --case-path experiments/test_step2/trace_candidates/cases/conrad_boundary_source_candidate_trace.json
+```
+
 #### [step2-c / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-c) family topology constraint check
 
 [experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py](../experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py)
@@ -348,6 +360,14 @@ cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/c_ps
 
 ```bash
 cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py
+```
+
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py --case-path experiments/test_step1/c_pseudo_bending_and_snell/cases/conrad_boundary_source_branch_split.json
+```
+
+```bash
+cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py --case-path experiments/test_step2/trace_candidates/cases/conrad_boundary_source_candidate_trace.json
 ```
 
 ```bash

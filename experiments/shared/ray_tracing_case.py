@@ -125,6 +125,8 @@ class SolverCaseSettings:
     pseudo_bending_epsilon: float = 1.0e-12
     pseudo_bending_fixed_point_steps: int = 3
     topology_violation_streak_limit: int = 3
+    min_subdividable_segment_length_km: float = 5.0e-4
+    boundary_source_split_distance_km: float = 5.0e-4
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -146,6 +148,7 @@ class SolverCaseSettings:
             pseudo_bending_epsilon=self.pseudo_bending_epsilon,
             pseudo_bending_fixed_point_steps=self.pseudo_bending_fixed_point_steps,
             topology_violation_streak_limit=self.topology_violation_streak_limit,
+            min_subdividable_segment_length_km=self.min_subdividable_segment_length_km,
         )
 
     @classmethod
@@ -180,6 +183,14 @@ class SolverCaseSettings:
             topology_violation_streak_limit=_as_int(
                 raw.get("topology_violation_streak_limit", defaults.topology_violation_streak_limit),
                 "solver.topology_violation_streak_limit",
+            ),
+            min_subdividable_segment_length_km=_as_float(
+                raw.get("min_subdividable_segment_length_km", defaults.min_subdividable_segment_length_km),
+                "solver.min_subdividable_segment_length_km",
+            ),
+            boundary_source_split_distance_km=_as_float(
+                raw.get("boundary_source_split_distance_km", defaults.boundary_source_split_distance_km),
+                "solver.boundary_source_split_distance_km",
             ),
         )
 
