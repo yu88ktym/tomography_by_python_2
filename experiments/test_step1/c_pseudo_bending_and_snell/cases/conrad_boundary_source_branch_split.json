@@ -40,12 +40,12 @@
       "template_kind": "direct"
     },
     {
-      "name": "P via Conrad",
+      "name": "P turning below Conrad",
       "template_kind": "layer_dive",
       "target_discontinuity_name": "conrad"
     },
     {
-      "name": "P via Moho",
+      "name": "P turning below Moho",
       "template_kind": "layer_dive",
       "target_discontinuity_name": "moho"
     }

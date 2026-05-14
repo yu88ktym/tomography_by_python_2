@@ -26,24 +26,24 @@ def test_step2_trace_candidates_visualizer_renders_case_driven_comparison() -> N
     assert len(result.selection_result.traced_candidates) == 6
     assert result.case.solver.ray_tracing_convergence_mode == THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE
     assert viewer.result.traced_candidate.name == "P direct"
-    assert result.selection_result.selected_candidate.name == "P via Conrad"
+    assert result.selection_result.selected_candidate.name == "P turning below Conrad"
     deepest_layer_bottom = result.case.velocity_model.depths[-1]
     residuals_by_name = {candidate.name: candidate for candidate in result.selection_result.traced_candidates}
     for candidate in result.selection_result.traced_candidates:
         assert float(candidate.final_ray_path.ray_path[:, 2].max()) <= deepest_layer_bottom + 1.0e-6
-    assert float(residuals_by_name["P via Conrad"].final_ray_path.ray_path[:, 2].max()) < 35.0
-    assert float(residuals_by_name["pP via Conrad"].final_ray_path.ray_path[:, 2].max()) < 35.0
-    assert residuals_by_name["P via Conrad"].converged is False
-    assert residuals_by_name["pP via Conrad"].converged is False
-    assert residuals_by_name["P via Conrad"].stop_reason == "projected_no_progress_stall"
+    assert float(residuals_by_name["P turning below Conrad"].final_ray_path.ray_path[:, 2].max()) < 35.0
+    assert float(residuals_by_name["pP turning below Conrad"].final_ray_path.ray_path[:, 2].max()) < 35.0
+    assert residuals_by_name["P turning below Conrad"].converged is False
+    assert residuals_by_name["pP turning below Conrad"].converged is False
+    assert residuals_by_name["P turning below Conrad"].stop_reason == "projected_no_progress_stall"
     assert len(figure.axes) == 6
     assert figure.axes[1].get_title() == "step2-b candidate trace + selection: step2_b_conrad_moho_candidate_trace"
     assert figure.axes[0].get_legend() is not None
     assert "candidate guide:" in info_text
     assert "stop_reason: converged" in info_text
     assert "state: converged" in info_text
-    assert "branch_split_dist: 0.000500 km" in info_text
-    assert "selected: P via Conrad" in info_text
+    assert "source_split_dist: 0.000500 km" in info_text
+    assert "selected: P turning below Conrad" in info_text
     assert "keys: up/down candidate" in info_text
     assert "keys: left/right iter" in info_text
 
@@ -56,12 +56,12 @@ def test_step2_b_viewer_switches_candidates_with_up_down_keys() -> None:
 
     viewer.on_key_press(SimpleNamespace(key="down"))
     assert viewer.current_result_index == 1
-    assert viewer.result.traced_candidate.name == "P via Conrad"
+    assert viewer.result.traced_candidate.name == "P turning below Conrad"
     assert "state: stalled after projected no progress (3)" in viewer.info_text.get_text()
 
     viewer.on_key_press(SimpleNamespace(key="down"))
     assert viewer.current_result_index == 2
-    assert "candidate 3/6: P via Moho" in viewer.info_text.get_text()
+    assert "candidate 3/6: P turning below Moho" in viewer.info_text.get_text()
 
     viewer.on_key_press(SimpleNamespace(key="up"))
     assert viewer.current_result_index == 1
@@ -90,9 +90,9 @@ def test_step2_b_boundary_source_case_shows_branch_split_candidates() -> None:
     figure = create_figure(BOUNDARY_SOURCE_CASE_PATH)
     viewer = figure._step2_candidate_iteration_viewer
 
-    assert any(candidate.name.endswith("from above") for candidate in result.selection_result.traced_candidates)
-    assert any(candidate.name.endswith("from below") for candidate in result.selection_result.traced_candidates)
-    assert viewer.result.traced_candidate.name.endswith("from above")
-    assert "source_branch: from above" in viewer.info_text.get_text()
-    assert "branch_split_dist: 0.000500 km" in viewer.info_text.get_text()
+    assert any("[source initialized above Conrad]" in candidate.name for candidate in result.selection_result.traced_candidates)
+    assert any("[source initialized below Conrad]" in candidate.name for candidate in result.selection_result.traced_candidates)
+    assert "[source initialized above Conrad]" in viewer.result.traced_candidate.name
+    assert "source_initialization: above Conrad" in viewer.info_text.get_text()
+    assert "source_split_dist: 0.000500 km" in viewer.info_text.get_text()
     plt.close(figure)

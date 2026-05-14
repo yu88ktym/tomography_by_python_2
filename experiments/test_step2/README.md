@@ -9,11 +9,11 @@ step2 では初期波線群の preview と trace-selection を top-level experim
 初期波線は次の規則で置きます。
 
 - `P direct`: 受振点から震源へ直結する seed です。途中で不連続面を横切るなら、その交点を seed に含めます。
-- `P via Conrad`: Conrad の下の層へ一度潜ってから戻る seed です。
-- `P via Moho`: Moho の下の層へ一度潜ってから戻る seed です。
+- `P turning below Conrad`: Conrad の下の層へ一度入り、下部地殻内で折り返して戻る seed です。
+- `P turning below Moho`: Moho の下の層へ一度入り、上部マントル側で折り返して戻る seed です。
 - `pP direct`: いったん地表 `z=0` で反射してから震源へ戻る seed です。
-- `pP via Conrad`: 地表反射後に Conrad の下へ一度潜ってから戻る seed です。
-- `pP via Moho`: 地表反射後に Moho の下へ一度潜ってから戻る seed です。
+- `pP turning below Conrad`: 地表反射後に Conrad の下の層へ一度入り、下部地殻内で折り返して戻る seed です。
+- `pP turning below Moho`: 地表反射後に Moho の下の層へ一度入り、上部マントル側で折り返して戻る seed です。
 
 `trace_candidates` の ray tracing は top-level experiments の方針に合わせて
 `solver.ray_tracing_convergence_mode=theoretical_travel_time_delta` で固定しています。

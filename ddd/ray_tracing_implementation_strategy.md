@@ -563,7 +563,7 @@ step1-c の目的は、solver 自体が seed 依存の見かけの安定性に�
 
 - case は Conrad / Moho の固定不連続面を保ったまま、速度構造だけを sampled 1D velocity profile で与えます
 - candidate は step2 と同じ family 定義を使いつつ、同時表示しません
-- `P direct`、`P via Conrad`、`P via Moho` を 1 本ずつ切り替えて表示します
+- `P direct`、`P turning below Conrad`、`P turning below Moho` を 1 本ずつ切り替えて表示します
 - 右側情報欄では現在の seed、iteration、理論走時、objective residual、収束指標を見ます
 - `↑` / `↓` で seed を切り替え、`←` / `→` で iteration を進め戻しします
 - Shift+キーまたは Shift+click では 10 iteration ずつ飛ばして、長い履歴を素早く追えます
@@ -624,7 +624,7 @@ step2 以降の標準 candidate family は、観測点と震源の 1 組に対�
     地表反射や特定不連続面反射の条件があるなら、その反射点を経由したあとで上の 1-3 を組み立てます。
 
 現在の top-level experiments では、15 km の Conrad 面と 35 km の Moho 面を持つ標準成層モデルを使います。
-この場合、震源が上部地殻にある case では `P direct`、`P via Conrad`、`P via Moho` の 3 候補を比較します。
+この場合、震源が上部地殻にある case では `P direct`、`P turning below Conrad`、`P turning below Moho` の 3 候補を比較します。
 
 #### 相名の簡潔規則
 
@@ -636,7 +636,7 @@ step2 以降の標準 candidate family は、観測点と震源の 1 組に対�
 - 地表での反射や変換を伴う相: `pP`, `sP`, `pS` など
 - プレート境界や未確定境界の反射: `PcP`, `PiP`, `PxP`
 
-current の step2 visualizer では seed family を区別するため、基本位相に短い説明を添えた `P direct`、`P via Conrad`、`P via Moho` を表示名として使います。
+current の step2 visualizer では seed family を区別するため、基本位相に短い説明を添えた `P direct`、`P turning below Conrad`、`P turning below Moho` を表示名として使います。
 
 #### 推奨責務分割
 
@@ -681,7 +681,7 @@ sequenceDiagram
 - experiments/test_step2/template_preview で候補 geometry を確認する
 - experiments/test_step2/trace_candidates で全候補を独立に収束させ、最終 objective residual を比較する
 - 選ばれなかった候補も図と CSV の両方で追跡できるようにする
-- 標準確認 case は Conrad 15 km / Moho 35 km の成層モデルに固定し、`P direct`、`P via Conrad`、`P via Moho` の意味が図だけで分かることを確認する
+- 標準確認 case は Conrad 15 km / Moho 35 km の成層モデルに固定し、`P direct`、`P turning below Conrad`、`P turning below Moho` の意味が図だけで分かることを確認する
 
 <a id="strategy-step2-c"></a>
 #### step2-c / 9.1 family topology constraint refinement
@@ -693,7 +693,7 @@ sequenceDiagram
 - もし動かした点が本来入ってはいけない層へはみ出したら、あとから元の層の中へ押し戻します。
 - つまり今は、「いったん動かしてみて、あとで通り道の中へ戻す」方式です。
 
-この方式でも family topology を守る効果はあります。実際に `P via Conrad` や `pP via Conrad` は、Moho の下へ落ちずに Conrad-Moho 間へ押し戻されます。
+この方式でも family topology を守る効果はあります。実際に `P turning below Conrad` や `pP turning below Conrad` は、Moho の下へ落ちずに Conrad-Moho 間へ押し戻されます。
 
 #### 完全版では何が違うか
 
@@ -726,9 +726,9 @@ sequenceDiagram
 | clamp | 許容層からはみ出した点を元の層へ戻すこと | 押し戻し、安全柵 |
 | rigid short segment | 曲げずに固定したい極短の境界近傍脚 | 曲げない短い脚 |
 
-#### 図で見る P via Conrad from below
+#### 図で見る P turning below Conrad [source initialized below Conrad]
 
-ここで扱っている `P via Conrad from below` は、Conrad 面に沿った誘導波でも、Conrad での臨界屈折波でもありません。
+ここで扱っている `P turning below Conrad [source initialized below Conrad]` は、Conrad 面に沿った誘導波でも、Conrad での臨界屈折波でもありません。
 地震学的には、「震源が Conrad 面上にある場合に、震源位置を Conrad 下側へごくわずかにずらした初期条件から出発し、下部地殻内を伝播してから折り返す P 波候補」です。
 
 この候補の初期波線と、current 実装で許されている最終形のイメージを図で書くと次のようになります。
@@ -756,13 +756,13 @@ current 実装で起こっていること
 2. その初期波線は、Conrad の下側、すなわち下部地殻へ入射する P 波候補として扱う
 3. 反復では Conrad-Moho 間の下部地殻内で深く潜ること自体は許す
 4. ただし Moho より下の上部マントルへは入れない
-5. その結果、P via Conrad from below は
+5. その結果、P turning below Conrad [source initialized below Conrad] は
      「Conrad 面上の震源から下部地殻へ入射し、下部地殻内で折り返して受振点へ向かう P 波候補」になる
 ```
 
 #### この実装で扱わない波
 
-この section の `P via Conrad from below` は、次のような波を表しているわけではありません。
+この section の `P turning below Conrad [source initialized below Conrad]` は、次のような波を表しているわけではありません。
 
 - Conrad に沿った誘導波
 - Conrad での臨界屈折波
@@ -775,9 +775,9 @@ current 実装で起こっていること
 | 確認したこと | 何を見たか | 結果 | 判定 |
 | --- | --- | --- | --- |
 | 震源位置の微小上下分離は物理的に小さいか | 0.0005 km を P 波速度で走時換算 | 片道で約 $8.3 \times 10^{-5}$ から $9.2 \times 10^{-5}$ 秒 | 十分小さい |
-| P via Conrad from below は下部地殻を通る候補として破綻していないか | 最大深さ | 34.999 km | Moho より下へは落ちていない |
-| 見た目に不自然な候補波線が最終選択を支配していないか | step2-b の最終選択 | `pP via Moho from below`、residual 約 0.00446 s | 問題候補が勝ってはいない |
-| まだ足りない点は何か | 候補名どおり Conrad 面近傍だけに拘束されるか | Moho 直上まで潜る | そこまでは拘束していない |
+| P turning below Conrad [source initialized below Conrad] は下部地殻を通る候補として破綻していないか | 最大深さ | 34.999 km | Moho より下へは落ちていない |
+| 見た目に不自然な候補波線が最終選択を支配していないか | step2-b の最終選択 | `pP turning below Moho [source initialized below Conrad]`、residual 約 0.00446 s | 問題候補が勝ってはいない |
+| 残る論点は何か | 候補名だけで経路の地震学的意味が十分に伝わるか | 伝わりにくい | 命名と説明責任の論点 |
 
 #### 物理的に十分かの current 検証
 
@@ -792,18 +792,19 @@ current 実装で起こっていること
 したがって、この処理は「別の物理位相を新たに導入する」というより、「震源が境界上にあるときの初期条件を上側と下側に分け、上部地殻側へ出る候補と下部地殻側へ入る候補を数値的に区別する」ための微小な初期条件分離と見なせます。
 
 一方で、これだけでは「family の物理的な意味が十分に保たれている」とまでは言えません。
-実際に boundary-source case を step1-c / 8.4 と step2-b / 9.1 で確認すると、`P via Conrad from below` は Moho の下へは落ちず、最大深さ 34.999 km で Conrad-Moho 間に保たれますが、Conrad 面直下のごく近傍だけを伝わるわけではなく、下部地殻内を Moho 直上まで深く進んでから折り返します。
+実際に boundary-source case を step1-c / 8.4 と step2-b / 9.1 で確認すると、`P turning below Conrad [source initialized below Conrad]` は Moho の下へは落ちず、最大深さ 34.999 km で Conrad-Moho 間に保たれますが、Conrad 面直下のごく近傍だけを伝わるわけではなく、下部地殻内を Moho 直上まで深く進んでから折り返します。
 この候補波線は step1-c / 8.4 では `max_iterations_reached`、最終 objective residual は約 1.76 s で、今回の case では最良候補にもなっていません。
-step2-b / 9.1 でも最終選択は `pP via Moho from below` で、最終 residual は約 0.00446 s でした。
+step2-b / 9.1 でも最終選択は `pP turning below Moho [source initialized below Conrad]` で、最終 residual は約 0.00446 s でした。
 
 この確認から言えることは次のとおりです。
 
 - current 実装は、震源位置の微小上下分離を入れても走時を実質的に汚さない
 - current 実装は、`via Conrad` 候補を少なくとも Moho より下へ崩さない
-- ただし current 実装は、`via Conrad from below` を「Conrad 面直下だけを伝わる波」としては拘束していない
+- ただし `turning below Conrad [source initialized below Conrad]` という候補名だけでも、「Conrad 面に沿う波ではなく、下部地殻へ入射して下部地殻内で折り返す候補」であることを補足説明なしに完全には伝えきれない
 
-したがって、current 実装は「boundary 上の source を数値的に破綻なく扱う」という意味では物理 sanity check を通っていますが、「candidate 名が表す経路意味まで十分に物理拘束されている」とまではまだ言えません。
-完全版で満たしたいのは後者であり、そのためには `via Conrad` を Conrad-Moho 間全体ではなく、より狭い許容帯または層内更新規則で管理する必要があります。
+したがって、current 実装は「boundary 上の source を数値的に破綻なく扱う」という意味で物理 sanity check を通っています。
+ここで残る論点は、波線初期化や追跡アルゴリズムの修正ではなく、`P turning below Conrad [source initialized below Conrad]` という候補名だけでは経路の地震学的意味を完全には言い切れない、という命名と説明責任の問題です。
+このため current 実装に追加の物理拘束を導入する必要はなく、必要なのは「これは Conrad に沿う波ではなく、Conrad 面上の震源から下部地殻へ入射し、下部地殻内で折り返す P 波候補である」と文書上で明示することです。
 
 #### 現時点の方針を平易に言うと
 

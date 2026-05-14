@@ -19,6 +19,10 @@ from experiments.test_step2.step2_case import Step2Case, load_step2_case
 from seismic_tomography.domain.earth_model.earth_model import EarthModel
 from seismic_tomography.domain.ray_path import RayPath
 from seismic_tomography.domain.ray_tracing import InitialRayFamilyBuilder, InitialRayTemplateFactory
+from seismic_tomography.domain.ray_tracing.initial_ray_template_factory import (
+    source_initialization_label,
+    strip_source_initialization_suffix,
+)
 from seismic_tomography.domain.ray_tracing.ray_tracing_factory import copy_ray_path
 from seismic_tomography.experiments.viewer_layout import (
     collect_legend_entries,
@@ -87,10 +91,10 @@ def _style_for(candidate_name: str, template_kind: str) -> tuple[str, str]:
 def _candidate_annotation_lines() -> tuple[str, ...]:
     return (
         "candidate guide:",
-        "  P direct : no reflection",
-        "  P via *  : deeper turning path",
-        "  pP direct: surface reflection",
-        "  pP via * : reflection + turning",
+        "  P direct : direct path",
+        "  P turning below *  : turning path below named discontinuity",
+        "  pP direct: surface-reflected direct path",
+        "  pP turning below * : surface-reflected turning path below named discontinuity",
     )
 
 
@@ -100,27 +104,19 @@ def _candidate_hint(candidate_name: str) -> str:
         return "direct, no reflection"
     if normalized_name == "pp direct":
         return "surface reflection, direct return"
-    if "conrad" in normalized_name:
-        return "Conrad-side turning"
-    if "moho" in normalized_name:
-        return "Moho-side turning"
+    if "turning below conrad" in normalized_name:
+        return "turning path that enters below Conrad and turns in the lower crust"
+    if "turning below moho" in normalized_name:
+        return "turning path that enters below Moho and turns in the upper mantle"
     return "independent candidate"
 
 
 def _candidate_base_name(candidate_name: str) -> str:
-    if candidate_name.endswith(" from above"):
-        return candidate_name[: -len(" from above")]
-    if candidate_name.endswith(" from below"):
-        return candidate_name[: -len(" from below")]
-    return candidate_name
+    return strip_source_initialization_suffix(candidate_name)
 
 
-def _candidate_source_branch_label(candidate_name: str) -> str:
-    if candidate_name.endswith(" from above"):
-        return "from above"
-    if candidate_name.endswith(" from below"):
-        return "from below"
-    return "none"
+def _candidate_source_initialization_label(candidate_name: str) -> str:
+    return source_initialization_label(candidate_name)
 
 
 def _stop_reason_label(stop_reason: str | None) -> str:
@@ -520,7 +516,7 @@ class Step2CandidateIterationViewer:
             f"candidate {self.current_result_index + 1}/{len(self.results)}: {self.result.traced_candidate.name}",
             f"kind/rank: {self.result.traced_candidate.template_kind}, {self.rank_by_candidate_name[self.result.traced_candidate.name]}/{len(self.results)}",
             f"meaning: {_candidate_hint(self.result.traced_candidate.name)}",
-            f"source_branch: {_candidate_source_branch_label(self.result.traced_candidate.name)}",
+            f"source_initialization: {_candidate_source_initialization_label(self.result.traced_candidate.name)}",
             f"selected: {selected_candidate.name}",
             f"selected_res: {self._format_value(selected_candidate.final_residual)} s",
             f"current_final_res: {self._format_value(self.result.traced_candidate.final_residual)} s",
@@ -528,7 +524,7 @@ class Step2CandidateIterationViewer:
             f"stop_reason: {_stop_reason_label(self.result.traced_candidate.stop_reason)}",
             "",
             f"mode: {_short_convergence_mode(self.case.solver.ray_tracing_convergence_mode)}",
-            f"branch_split_dist: {self.case.solver.boundary_source_split_distance_km:.6f} km",
+            f"source_split_dist: {self.case.solver.boundary_source_split_distance_km:.6f} km",
             f"iter: {snapshot.iteration}/{len(self.result.snapshots) - 1}",
             f"points/subdiv: {snapshot.ray_path.shape[0]} / {snapshot.subdivision_count}",
             f"midpoints: {snapshot.added_middle_points}",

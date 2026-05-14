@@ -5,7 +5,7 @@ seed ごとの iteration history を 1 本ずつ追跡する実験セットで�
 
 ## 目的
 
-- 同じ sampled 1D velocity profile を背景勾配として使い、Conrad / Moho では別途 velocity jump を与えた条件で `P direct`、`P via Conrad`、`P via Moho` を別々に tracing する
+- 同じ sampled 1D velocity profile を背景勾配として使い、Conrad / Moho では別途 velocity jump を与えた条件で `P direct`、`P turning below Conrad`、`P turning below Moho` を別々に tracing する
 - seed ごとに、initial path、current iteration、final converged path を比較する
 - pseudo-bending 更新と Snell 境界更新が、初期 shape を変えてもどう収束するかを確認する
 

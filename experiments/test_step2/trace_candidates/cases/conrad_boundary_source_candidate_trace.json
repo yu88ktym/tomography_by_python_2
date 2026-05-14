@@ -40,12 +40,12 @@
       "template_kind": "direct"
     },
     {
-      "name": "P via Conrad",
+      "name": "P turning below Conrad",
       "template_kind": "layer_dive",
       "target_discontinuity_name": "conrad"
     },
     {
-      "name": "P via Moho",
+      "name": "P turning below Moho",
       "template_kind": "layer_dive",
       "target_discontinuity_name": "moho"
     },
@@ -55,13 +55,13 @@
       "surface_reflection": true
     },
     {
-      "name": "pP via Conrad",
+      "name": "pP turning below Conrad",
       "template_kind": "layer_dive",
       "target_discontinuity_name": "conrad",
       "surface_reflection": true
     },
     {
-      "name": "pP via Moho",
+      "name": "pP turning below Moho",
       "template_kind": "layer_dive",
       "target_discontinuity_name": "moho",
       "surface_reflection": true

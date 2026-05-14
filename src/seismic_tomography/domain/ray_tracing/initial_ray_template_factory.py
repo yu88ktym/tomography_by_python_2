@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Literal, cast
 
 import numpy as np
@@ -13,6 +14,9 @@ from seismic_tomography.domain.ray_path import RayPath
 Path3 = NDArray[np.float64]
 InitialRayTemplateKind = Literal["direct", "layer_dive", "turning", "headwave"]
 _DEFAULT_BOUNDARY_SOURCE_SPLIT_DISTANCE_KM = 5.0e-4
+_SOURCE_INITIALIZATION_SUFFIX_PATTERN = re.compile(
+    r"^(?P<base>.+?) \[source initialized (?P<direction>above|below) (?P<surface>[^\]]+)\]$"
+)
 
 
 def _as_point3(point: Point3) -> NDArray[np.float64]:
@@ -66,6 +70,76 @@ def _collapse_consecutive_duplicate_points(points: NDArray[np.float64]) -> NDArr
     return np.asarray(kept_points, dtype=np.float64)
 
 
+def _display_discontinuity_name(name: str) -> str:
+    normalized = str(name).strip()
+    if not normalized:
+        return normalized
+    return normalized[0].upper() + normalized[1:]
+
+
+def _recognized_phase_label(rule_name: str) -> str | None:
+    first_token = str(rule_name).strip().split(maxsplit=1)[0]
+    if not first_token:
+        return None
+    if first_token.upper() in {"P", "S"}:
+        return first_token.upper()
+    lowered = first_token.lower()
+    phase_aliases = {
+        "pp": "pP",
+        "ss": "sS",
+        "ps": "pS",
+        "sp": "sP",
+    }
+    return phase_aliases.get(lowered)
+
+
+def _canonical_rule_name(
+    raw_name: str,
+    template_kind: InitialRayTemplateKind,
+    target_discontinuity_name: str | None,
+) -> str:
+    normalized_name = " ".join(str(raw_name).strip().split())
+    phase_label = _recognized_phase_label(normalized_name)
+    if phase_label is None:
+        return normalized_name
+
+    if template_kind == "direct":
+        direct_name = f"{phase_label} direct"
+        if normalized_name == direct_name:
+            return direct_name
+        return normalized_name
+
+    if template_kind == "layer_dive" and target_discontinuity_name is not None:
+        discontinuity_label = _display_discontinuity_name(target_discontinuity_name)
+        legacy_name = f"{phase_label} via {discontinuity_label}"
+        canonical_name = f"{phase_label} turning below {discontinuity_label}"
+        if normalized_name in {legacy_name, canonical_name}:
+            return canonical_name
+
+    return normalized_name
+
+
+def format_source_initialized_name(base_name: str, surface_name: str, *, from_above: bool) -> str:
+    direction = "above" if from_above else "below"
+    return f"{base_name} [source initialized {direction} {_display_discontinuity_name(surface_name)}]"
+
+
+def strip_source_initialization_suffix(candidate_name: str) -> str:
+    normalized_name = str(candidate_name).strip()
+    match = _SOURCE_INITIALIZATION_SUFFIX_PATTERN.match(normalized_name)
+    if match is None:
+        return normalized_name
+    return match.group("base")
+
+
+def source_initialization_label(candidate_name: str) -> str:
+    normalized_name = str(candidate_name).strip()
+    match = _SOURCE_INITIALIZATION_SUFFIX_PATTERN.match(normalized_name)
+    if match is None:
+        return "none"
+    return f"{match.group('direction')} {match.group('surface')}"
+
+
 @dataclass(frozen=True, slots=True)
 class InitialRayGenerationRule:
     name: str
@@ -80,7 +154,6 @@ class InitialRayGenerationRule:
         normalized_name = str(self.name).strip()
         if not normalized_name:
             raise ValueError("Initial ray rule name must not be empty")
-        object.__setattr__(self, "name", normalized_name)
 
         normalized_kind = _normalize_template_kind(self.template_kind)
         object.__setattr__(self, "template_kind", normalized_kind)
@@ -91,6 +164,15 @@ class InitialRayGenerationRule:
         )
         object.__setattr__(self, "target_discontinuity_name", normalized_target_discontinuity_name)
         object.__setattr__(self, "anchor_discontinuity_name", normalized_target_discontinuity_name)
+        object.__setattr__(
+            self,
+            "name",
+            _canonical_rule_name(
+                normalized_name,
+                normalized_kind,
+                normalized_target_discontinuity_name,
+            ),
+        )
 
         if normalized_kind == "turning":
             if self.turning_depth_ratio is None:
@@ -190,11 +272,11 @@ class InitialRayTemplateFactory:
             return [(rule.name, anchor_points)]
         return [
             (
-                f"{rule.name} from above",
+                format_source_initialized_name(rule.name, split_surface.name, from_above=True),
                 self._inject_source_side_branch_point(anchor_points, source, split_surface, from_above=True),
             ),
             (
-                f"{rule.name} from below",
+                format_source_initialized_name(rule.name, split_surface.name, from_above=False),
                 self._inject_source_side_branch_point(anchor_points, source, split_surface, from_above=False),
             ),
         ]

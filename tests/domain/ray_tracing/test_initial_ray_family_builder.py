@@ -32,8 +32,8 @@ def test_initial_ray_family_builder_expands_templates_to_seed_ray_paths() -> Non
 
     assert [candidate.name for candidate in candidates] == [
         "P direct",
-        "P via Conrad",
-        "P via Moho",
+        "P turning below Conrad",
+        "P turning below Moho",
     ]
     assert [candidate.seed_ray_path.N for candidate in candidates] == [2, 5, 7]
     np.testing.assert_allclose(candidates[0].seed_ray_path.first_point, np.array([0.0, 0.0, 0.0]))

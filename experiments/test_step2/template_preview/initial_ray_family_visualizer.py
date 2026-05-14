@@ -133,9 +133,9 @@ class Step2InitialRayFamilyViewer:
 
     def _family_description(self) -> str:
         if self.current_phase_name == "pP":
-            return "pP direct/via Conrad/via Moho"
+                return "pP direct / turning below Conrad / turning below Moho"
         if self.current_phase_name == "P":
-            return "P direct/via Conrad/via Moho"
+                return "P direct / turning below Conrad / turning below Moho"
         return ", ".join(template.name for template in self.current_templates)
 
     def render(self) -> None:
@@ -215,7 +215,7 @@ class Step2InitialRayFamilyViewer:
             f"current_phase_family: {self.current_phase_name}",
             f"propagation_phase: {self.case.propagation_phase}",
             f"template_count: {len(self.current_templates)}",
-            f"branch_split_dist: {self.case.solver.boundary_source_split_distance_km:.6f} km",
+            f"source_split_dist: {self.case.solver.boundary_source_split_distance_km:.6f} km",
             f"available_phase_families: {', '.join(self.phase_names)}",
             "controls: up/down to switch phase family",
             f"family: {self._family_description()}",

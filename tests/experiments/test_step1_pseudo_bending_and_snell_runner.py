@@ -38,8 +38,8 @@ def test_run_case_traces_each_seed_independently() -> None:
     assert result.case.case_id == "step1_c_conrad_moho_seed_iteration"
     assert [candidate.candidate_name for candidate in result.candidate_results] == [
         "P direct",
-        "P via Conrad",
-        "P via Moho",
+        "P turning below Conrad",
+        "P turning below Moho",
     ]
     assert all(candidate.snapshots[0].iteration == 0 for candidate in result.candidate_results)
     assert len(result.candidate_results[-1].snapshots) >= 11
@@ -48,12 +48,12 @@ def test_run_case_traces_each_seed_independently() -> None:
         candidate.candidate_name
         for candidate in sorted(result.candidate_results, key=lambda candidate: candidate.final_objective_residual)
     ]
-    assert ranked_names[0] in {"P via Conrad", "P via Moho"}
+    assert ranked_names[0] in {"P turning below Conrad", "P turning below Moho"}
     assert ranked_names[-1] == "P direct"
     assert any(any(snapshot.added_middle_points for snapshot in candidate.snapshots[1:]) for candidate in result.candidate_results[1:])
     assert max(max(snapshot.subdivision_count for snapshot in candidate.snapshots) for candidate in result.candidate_results[1:]) > 6
 
-    via_moho = next(candidate for candidate in result.candidate_results if candidate.candidate_name == "P via Moho")
+    via_moho = next(candidate for candidate in result.candidate_results if candidate.candidate_name == "P turning below Moho")
     segment_lengths = np.linalg.norm(
         via_moho.final_ray_path.ray_path[1:] - via_moho.final_ray_path.ray_path[:-1],
         axis=1,
@@ -89,16 +89,16 @@ def test_step1_c_boundary_source_case_shows_branch_split_in_viewer() -> None:
     result = run_case(BOUNDARY_SOURCE_CASE_JSON_PATH)
 
     assert [candidate.candidate_name for candidate in result.candidate_results[:2]] == [
-        "P direct from above",
-        "P direct from below",
+        "P direct [source initialized above Conrad]",
+        "P direct [source initialized below Conrad]",
     ]
 
     figure = create_case_figure(result)
     viewer = figure._step1_candidate_iteration_viewer
 
-    assert viewer.result.candidate_name == "P direct from above"
-    assert "source_branch: from above" in viewer.info_text.get_text()
-    assert "branch_split_dist: 0.000500 km" in viewer.info_text.get_text()
+    assert viewer.result.candidate_name == "P direct [source initialized above Conrad]"
+    assert "source_initialization: above Conrad" in viewer.info_text.get_text()
+    assert "source_split_dist: 0.000500 km" in viewer.info_text.get_text()
     plt.close(figure)
 
 
@@ -109,11 +109,11 @@ def test_viewer_switches_seed_with_up_down_keys() -> None:
 
     viewer.on_key_press(SimpleNamespace(key="down"))
     assert viewer.current_result_index == 1
-    assert viewer.result.candidate_name == "P via Conrad"
+    assert viewer.result.candidate_name == "P turning below Conrad"
 
     viewer.on_key_press(SimpleNamespace(key="down"))
     assert viewer.current_result_index == 2
-    assert "candidate: P via Moho" in viewer.info_text.get_text()
+    assert "candidate: P turning below Moho" in viewer.info_text.get_text()
 
     viewer.on_key_press(SimpleNamespace(key="up"))
     assert viewer.current_result_index == 1

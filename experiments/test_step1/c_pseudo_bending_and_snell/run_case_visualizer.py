@@ -33,6 +33,10 @@ from seismic_tomography.domain.earth_model import LayerVelocityAdjustments
 from seismic_tomography.domain.earth_model.earth_model import EarthModel
 from seismic_tomography.domain.ray_path import RayPath
 from seismic_tomography.domain.ray_tracing import InitialRayFamilyBuilder, InitialRayTemplateFactory
+from seismic_tomography.domain.ray_tracing.initial_ray_template_factory import (
+    source_initialization_label,
+    strip_source_initialization_suffix,
+)
 from seismic_tomography.domain.ray_tracing.ray_tracing_factory import copy_ray_path
 from seismic_tomography.experiments.viewer_layout import (
     StandardExperimentAxes,
@@ -283,27 +287,19 @@ def _candidate_hint(candidate_name: str) -> str:
     normalized_name = _candidate_base_name(candidate_name).lower()
     if "direct" in normalized_name:
         return "straight seed from receiver to source"
-    if "conrad" in normalized_name:
-        return "one dive into the layer below Conrad"
-    if "moho" in normalized_name:
-        return "one dive into the layer below Moho"
+    if "turning below conrad" in normalized_name:
+        return "turning path that enters below Conrad and turns in the lower crust"
+    if "turning below moho" in normalized_name:
+        return "turning path that enters below Moho and turns in the upper mantle"
     return "independent seed traced with pseudo-bending + Snell"
 
 
 def _candidate_base_name(candidate_name: str) -> str:
-    if candidate_name.endswith(" from above"):
-        return candidate_name[: -len(" from above")]
-    if candidate_name.endswith(" from below"):
-        return candidate_name[: -len(" from below")]
-    return candidate_name
+    return strip_source_initialization_suffix(candidate_name)
 
 
-def _candidate_branch_label(candidate_name: str) -> str:
-    if candidate_name.endswith(" from above"):
-        return "from above"
-    if candidate_name.endswith(" from below"):
-        return "from below"
-    return "none"
+def _candidate_source_initialization_label(candidate_name: str) -> str:
+    return source_initialization_label(candidate_name)
 
 
 def _stop_reason_label(stop_reason: str | None) -> str:
@@ -693,12 +689,12 @@ class Step1CandidateIterationViewer:
             f"phase: {self.case.phase}",
             f"seed_index: {self.current_result_index + 1}/{len(self.results)}",
             f"candidate: {self.result.candidate_name}",
-            f"source_branch: {_candidate_branch_label(self.result.candidate_name)}",
+            f"source_initialization: {_candidate_source_initialization_label(self.result.candidate_name)}",
             f"template_kind: {self.result.template_kind}",
             f"candidate_meaning: {_candidate_hint(self.result.candidate_name)}",
             "",
             f"convergence_mode: {self.case.solver.ray_tracing_convergence_mode}",
-            f"branch_split_dist: {self.case.solver.boundary_source_split_distance_km:.6f} km",
+            f"source_split_dist: {self.case.solver.boundary_source_split_distance_km:.6f} km",
             f"iteration: {snapshot.iteration}/{len(self.result.snapshots) - 1}",
             f"current_points: {snapshot.ray_path.shape[0]}",
             f"subdivisions: {snapshot.subdivision_count}",

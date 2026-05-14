@@ -52,7 +52,7 @@
       "required_phase": "P"
     },
     {
-      "name": "P via Conrad",
+      "name": "P turning below Conrad",
       "template_kind": "layer_dive",
       "enabled": true,
       "priority": 20,
@@ -61,7 +61,7 @@
       "required_discontinuity_name": "conrad"
     },
     {
-      "name": "P via Moho wrong phase",
+      "name": "P turning below Moho wrong phase",
       "template_kind": "layer_dive",
       "enabled": true,
       "priority": 30,
@@ -70,7 +70,7 @@
       "required_discontinuity_name": "moho"
     },
     {
-      "name": "P via Moho too deep",
+      "name": "P turning below Moho too deep",
       "template_kind": "layer_dive",
       "enabled": true,
       "priority": 40,
@@ -79,7 +79,7 @@
       "target_discontinuity_name": "moho"
     },
     {
-      "name": "P via Moho missing surface",
+      "name": "P turning below Moho missing surface",
       "template_kind": "layer_dive",
       "enabled": true,
       "priority": 50,

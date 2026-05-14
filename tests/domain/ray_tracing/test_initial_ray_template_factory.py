@@ -34,8 +34,8 @@ def test_initial_ray_template_factory_generates_direct_and_layer_dive_geometries
 
     assert [template.name for template in templates] == [
         "P direct",
-        "P via Conrad",
-        "P via Moho",
+        "P turning below Conrad",
+        "P turning below Moho",
     ]
     np.testing.assert_allclose(
         templates[0].anchor_points,
@@ -208,8 +208,8 @@ def test_template_factory_splits_direct_template_when_source_is_near_discontinui
     )
 
     assert [template.name for template in templates] == [
-        "P direct from above",
-        "P direct from below",
+        "P direct [source initialized above Conrad]",
+        "P direct [source initialized below Conrad]",
     ]
     assert float(templates[0].anchor_points[-2, 2]) < 15.0
     assert float(templates[1].anchor_points[-2, 2]) > 15.0
@@ -235,8 +235,8 @@ def test_layer_dive_template_splits_when_source_is_on_target_boundary() -> None:
     )
 
     assert [template.name for template in templates] == [
-        "P via Conrad from above",
-        "P via Conrad from below",
+        "P turning below Conrad [source initialized above Conrad]",
+        "P turning below Conrad [source initialized below Conrad]",
     ]
     assert all(template.anchor_points.shape[0] >= 3 for template in templates)
     assert float(templates[0].anchor_points[-2, 2]) < 15.0

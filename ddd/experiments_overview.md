@@ -248,7 +248,7 @@ current の runnable program は、直感的に追いやすいように直接 `.
 
 7. [experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py](../experiments/test_step1/c_pseudo_bending_and_snell/run_case_visualizer.py)
 
-   役割: [step1-c / 8.4](ray_tracing_implementation_strategy.md#strategy-step1-c) として、固定 Conrad / Moho surface と sampled 1D velocity profile に対し、`P direct`、`P via Conrad`、`P via Moho` を 1 本ずつ切り替えながら、
+   役割: [step1-c / 8.4](ray_tracing_implementation_strategy.md#strategy-step1-c) として、固定 Conrad / Moho surface と sampled 1D velocity profile に対し、`P direct`、`P turning below Conrad`、`P turning below Moho` を 1 本ずつ切り替えながら、
    pseudo-bending + Snell の収束履歴を追跡します。`↑` / `↓` で seed 切替、`←` / `→` で iteration 移動、
    Shift+キーまたは Shift+click で 10 iteration ずつ移動できます。
 
@@ -303,7 +303,7 @@ cd /home/yu88_/tomography_by_python && uv run python experiments/test_step1/base
 
 [experiments/test_step2/template_preview/initial_ray_family_visualizer.py](../experiments/test_step2/template_preview/initial_ray_family_visualizer.py)
 
-役割: [step2-a / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-a) として、sampled 1D velocity profile と discontinuity jump を持つ case JSON から、`P direct`、`P via Conrad`、`P via Moho`、`pP direct`、`pP via Conrad`、`pP via Moho` の initial ray family を生成して geometry preview を確認します。
+役割: [step2-a / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-a) として、sampled 1D velocity profile と discontinuity jump を持つ case JSON から、`P direct`、`P turning below Conrad`、`P turning below Moho`、`pP direct`、`pP turning below Conrad`、`pP turning below Moho` の initial ray family を生成して geometry preview を確認します。
 
 実行コマンド:
 
@@ -349,7 +349,7 @@ cd /home/yu88_/tomography_by_python && uv run python experiments/test_step2/trac
 [experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py](../experiments/test_step2/trace_candidates/initial_ray_trace_visualizer.py)
 
 役割: [step2-c / 9.1](ray_tracing_implementation_strategy.md#strategy-step2-c) として、current solver が family topology をどこまで守れているかを確認するための verification set です。
-step1-c では 1 本ずつ seed を見ながら source 近傍の短い脚と反復の動きを確認し、step2-b では `P via Conrad` / `pP via Conrad` が Moho の下へ落ちずに上部の許容層で stalled することを確認します。
+step1-c では 1 本ずつ seed を見ながら source 近傍の短い脚と反復の動きを確認し、step2-b では `P turning below Conrad` / `pP turning below Conrad` が Moho の下へ落ちずに上部の許容層で stalled することを確認します。
 この確認は「今は後段で押し戻している」ことを見るためのもので、将来の完全版では短い source-boundary segment を最初から rigid にする設計へ進みます。
 
 実行コマンド:

@@ -18,8 +18,8 @@ def test_step2_initial_ray_family_visualizer_renders_case_driven_templates() -> 
     assert figure.axes[1].get_title() == "step2-a initial ray family preview: two_boundary_template_family [P]"
     assert figure.axes[0].get_legend() is not None
     assert "P direct" in legend_texts
-    assert "P via Conrad" in legend_texts
-    assert "P via Moho" in legend_texts
+    assert "P turning below Conrad" in legend_texts
+    assert "P turning below Moho" in legend_texts
     assert "pP direct" not in legend_texts
     assert "controls: up/down to switch phase family" in info_text
 
