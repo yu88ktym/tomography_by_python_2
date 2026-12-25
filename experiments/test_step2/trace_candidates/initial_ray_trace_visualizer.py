@@ -1,3 +1,9 @@
+"""Interactive viewer for step2-b candidate tracing and selection.
+
+The figure explains how each seeded phase family evolves through pseudo-bending
+and Snell updates before the lowest-residual candidate is selected.
+"""
+
 from __future__ import annotations
 
 if __package__ is None or __package__ == "":
@@ -43,6 +49,8 @@ DEFAULT_CASE_PATH = Path(__file__).resolve().parent / "cases" / "single_boundary
 
 @dataclass(frozen=True, slots=True)
 class TraceCandidateCaseResult:
+    """Bundle one step2-b case with its Earth model and traced-candidate result."""
+
     case: Step2Case
     earth_model: EarthModel
     selection_result: InitialRayCandidateSelectionResult
@@ -50,6 +58,12 @@ class TraceCandidateCaseResult:
 
 @dataclass(frozen=True, slots=True)
 class CandidateIterationSnapshot:
+    """Freeze one solver iteration for a single candidate ray family.
+
+    The snapshot keeps both the previous and updated geometries so the viewer can
+    show how pseudo-bending and boundary updates move the ray at each step.
+    """
+
     iteration: int
     ray_path: np.ndarray
     previous_ray_path: np.ndarray
@@ -67,11 +81,15 @@ class CandidateIterationSnapshot:
 
 @dataclass(frozen=True, slots=True)
 class CandidateIterationResult:
+    """Pair a traced candidate with the full history from seed to final path."""
+
     traced_candidate: TracedInitialRayCandidate
     snapshots: tuple[CandidateIterationSnapshot, ...]
 
 
 def _style_for(candidate_name: str, template_kind: str) -> tuple[str, str]:
+    """Map candidate families to stable styles across the selection viewer."""
+
     normalized_name = candidate_name.lower()
     if normalized_name.startswith("pp"):
         if "conrad" in normalized_name:
@@ -89,6 +107,8 @@ def _style_for(candidate_name: str, template_kind: str) -> tuple[str, str]:
 
 
 def _candidate_annotation_lines() -> tuple[str, ...]:
+    """Return the info-panel legend that decodes candidate naming conventions."""
+
     return (
         "candidate guide:",
         "  P direct : direct path",
@@ -99,6 +119,8 @@ def _candidate_annotation_lines() -> tuple[str, ...]:
 
 
 def _candidate_hint(candidate_name: str) -> str:
+    """Translate a candidate name into its seismological path interpretation."""
+
     normalized_name = _candidate_base_name(candidate_name).lower()
     if normalized_name == "p direct":
         return "direct, no reflection"
@@ -112,14 +134,20 @@ def _candidate_hint(candidate_name: str) -> str:
 
 
 def _candidate_base_name(candidate_name: str) -> str:
+    """Strip source-initialization suffixes so phase-family labels stay comparable."""
+
     return strip_source_initialization_suffix(candidate_name)
 
 
 def _candidate_source_initialization_label(candidate_name: str) -> str:
+    """Expose which side of a nearby boundary the source branch starts from."""
+
     return source_initialization_label(candidate_name)
 
 
 def _stop_reason_label(stop_reason: str | None) -> str:
+    """Convert internal solver stop reasons into reader-facing labels."""
+
     if stop_reason == "converged":
         return "converged"
     if stop_reason == "projected_no_progress_stall":
@@ -132,10 +160,14 @@ def _stop_reason_label(stop_reason: str | None) -> str:
 
 
 def _objective_residual(theoretical_travel_time: float, observed_travel_time: float) -> float:
+    """Measure the absolute mismatch between predicted and observed arrival times."""
+
     return abs(float(theoretical_travel_time) - float(observed_travel_time))
 
 
 def _metric_value(theoretical_travel_time: float, objective_residual: float, convergence_mode: str) -> float:
+    """Select the convergence metric displayed for the active solver mode."""
+
     if convergence_mode == THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE:
         return float(theoretical_travel_time)
     return float(objective_residual)
@@ -146,6 +178,8 @@ def _build_initial_snapshot(
     case: Step2Case,
     earth_model: EarthModel,
 ) -> CandidateIterationSnapshot:
+    """Record iteration zero before any pseudo-bending or Snell update is applied."""
+
     initial_path = copy_ray_path(initial_ray_path)
     initial_path.cal_travel_time(earth_model)
     objective_residual = _objective_residual(initial_path.travel_time, float(case.observed_travel_time))
@@ -172,6 +206,8 @@ def _build_initial_snapshot(
 
 
 def _snapshot_from_diagnostic(diagnostic: Any) -> CandidateIterationSnapshot:
+    """Copy one solver diagnostic into NumPy-backed arrays for plotting."""
+
     return CandidateIterationSnapshot(
         iteration=int(diagnostic.iteration),
         ray_path=np.asarray(diagnostic.ray_path, dtype=np.float64).copy(),
@@ -194,6 +230,8 @@ def _build_candidate_iteration_result(
     earth_model: EarthModel,
     traced_candidate: TracedInitialRayCandidate,
 ) -> CandidateIterationResult:
+    """Combine the seed snapshot and iteration diagnostics for one candidate."""
+
     initial_snapshot = _build_initial_snapshot(traced_candidate.initial_ray_path, case=case, earth_model=earth_model)
     snapshots = (initial_snapshot,) + tuple(
         _snapshot_from_diagnostic(diagnostic) for diagnostic in traced_candidate.diagnostics
@@ -202,6 +240,8 @@ def _build_candidate_iteration_result(
 
 
 def _convergence_plot_labels(convergence_mode: str) -> tuple[str, str, str, str]:
+    """Return axis titles that match the active convergence metric."""
+
     if convergence_mode == THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE:
         return (
             "theoretical travel-time delta / tolerance history",
@@ -218,12 +258,16 @@ def _convergence_plot_labels(convergence_mode: str) -> tuple[str, str, str, str]
 
 
 def _short_convergence_mode(convergence_mode: str) -> str:
+    """Provide a compact label for the convergence mode in the info panel."""
+
     if convergence_mode == THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE:
         return "theoretical_tt_delta"
     return convergence_mode
 
 
 def _candidate_state_label(candidate: TracedInitialRayCandidate, topology_violation_streak_limit: int) -> str:
+    """Summarize whether the candidate converged, stalled, or hit iteration limits."""
+
     if candidate.stop_reason == "converged":
         return "converged"
     if candidate.stop_reason == "projected_no_progress_stall":
@@ -236,6 +280,8 @@ def _candidate_state_label(candidate: TracedInitialRayCandidate, topology_violat
 
 
 def run_case(case_path: Path = DEFAULT_CASE_PATH) -> TraceCandidateCaseResult:
+    """Load a step2-b case, trace every candidate family, and select the best fit."""
+
     case = load_step2_case(case_path)
     if case.observed_travel_time is None:
         raise ValueError("step2-b trace candidate case requires observed_travel_time")
@@ -259,7 +305,11 @@ def run_case(case_path: Path = DEFAULT_CASE_PATH) -> TraceCandidateCaseResult:
 
 
 class Step2CandidateIterationViewer:
+    """Inspect how each candidate ray evolves across solver iterations."""
+
     def __init__(self, figure: Figure, layout, result_set: TraceCandidateCaseResult):
+        """Prepare candidate histories, ranking metadata, and interaction hooks."""
+
         self.figure = figure
         self.layout = layout
         self.result_set = result_set
@@ -306,6 +356,8 @@ class Step2CandidateIterationViewer:
         self.render()
 
     def on_key_press(self, event: Any) -> None:
+        """Handle candidate and iteration navigation from the keyboard."""
+
         key = str(event.key).lower() if event.key is not None else ""
         if "shift" in key:
             self.shift_pressed = True
@@ -322,11 +374,15 @@ class Step2CandidateIterationViewer:
             self._move_iteration(self._iteration_step(event))
 
     def on_key_release(self, event: Any) -> None:
+        """Track whether Shift is still held for accelerated iteration jumps."""
+
         key = str(event.key).lower() if event.key is not None else ""
         if "shift" in key:
             self.shift_pressed = False
 
     def _iteration_step(self, event: Any) -> int:
+        """Return the iteration stride, using ten-step jumps while Shift is held."""
+
         if self.shift_pressed:
             return 10
         event_key = getattr(event, "key", None)
@@ -335,6 +391,8 @@ class Step2CandidateIterationViewer:
         return 1
 
     def _switch_candidate(self, delta: int) -> None:
+        """Move to a neighboring candidate family and redraw its static layers."""
+
         if len(self.results) <= 1:
             return
         next_index = int(np.clip(self.current_result_index + delta, 0, len(self.results) - 1))
@@ -345,11 +403,15 @@ class Step2CandidateIterationViewer:
         self.render()
 
     def _move_iteration(self, delta: int) -> None:
+        """Advance within the current candidate's iteration history."""
+
         self.current_index = int(np.clip(self.current_index + delta, 0, len(self.result.snapshots) - 1))
         self.current_iteration_indices[self.current_result_index] = self.current_index
         self.render()
 
     def _render_candidate(self) -> None:
+        """Render the static layers for one candidate: seed, final path, and context."""
+
         self.result = self.results[self.current_result_index]
         self.current_index = min(
             self.current_iteration_indices[self.current_result_index],
@@ -433,6 +495,8 @@ class Step2CandidateIterationViewer:
         self._setup_convergence_graphs()
 
     def _set_axis_limits(self) -> None:
+        """Fit path and velocity axes to all snapshots of the current candidate."""
+
         path_arrays = [
             self.result.traced_candidate.initial_ray_path.ray_path,
             self.result.traced_candidate.final_ray_path.ray_path,
@@ -451,6 +515,8 @@ class Step2CandidateIterationViewer:
         self.layout.velocity_axis.set_yticks(self.layout.main_axis.get_yticks())
 
     def _render_velocity_profile(self) -> None:
+        """Draw the 1-D velocity profile beside the current candidate path."""
+
         profile_depths, p_velocities, s_velocities = self.case.velocity_profile_arrays
         plot_velocity_profile(
             self.layout.velocity_axis,
@@ -464,6 +530,8 @@ class Step2CandidateIterationViewer:
         )
 
     def _setup_convergence_graphs(self) -> None:
+        """Render convergence histories and highlight the current iteration."""
+
         primary_title, secondary_title, primary_label, secondary_label = _convergence_plot_labels(
             self.case.solver.ray_tracing_convergence_mode
         )
@@ -494,17 +562,23 @@ class Step2CandidateIterationViewer:
         )
 
     def _format_value(self, value: float, *, digits: int = 6, show_sign: bool = False) -> str:
+        """Format metrics for the monospace info panel, preserving NaN visibility."""
+
         if not np.isfinite(value):
             return "nan"
         sign = "+" if show_sign else ""
         return f"{value:{sign}.{digits}f}"
 
     def _metric_label(self) -> str:
+        """Return the human-readable meaning of the active convergence metric."""
+
         if self.case.solver.ray_tracing_convergence_mode == THEORETICAL_TRAVEL_TIME_DELTA_CONVERGENCE:
             return "convergence_metric (T_theory)"
         return "convergence_metric (objective residual)"
 
     def render(self) -> None:
+        """Update the current-iteration overlay, metrics, and movement annotations."""
+
         snapshot = self.result.snapshots[self.current_index]
         self.current_line.set_data(snapshot.ray_path[:, 0], snapshot.ray_path[:, 2])
         self._render_movement_arrows(snapshot)
@@ -552,6 +626,8 @@ class Step2CandidateIterationViewer:
         self.figure.canvas.draw_idle()
 
     def _render_movement_arrows(self, snapshot: CandidateIterationSnapshot) -> None:
+        """Draw arrows that show how each vertex moved from the previous iteration."""
+
         for annotation in self.movement_annotations:
             try:
                 annotation.remove()
@@ -589,6 +665,8 @@ class Step2CandidateIterationViewer:
 
 
 def create_case_figure(result: TraceCandidateCaseResult) -> Figure:
+    """Create the interactive matplotlib figure for one traced-candidate result."""
+
     figure, layout = create_standard_experiment_figure(figsize=(16.6, 10.0))
     viewer = Step2CandidateIterationViewer(figure=figure, layout=layout, result_set=result)
     setattr(figure, "_step2_candidate_iteration_viewer", viewer)
@@ -596,10 +674,14 @@ def create_case_figure(result: TraceCandidateCaseResult) -> Figure:
 
 
 def create_figure(case_path: Path = DEFAULT_CASE_PATH):
+    """Load a case path and return the ready-to-show trace-candidate figure."""
+
     return create_case_figure(run_case(case_path))
 
 
 def build_argument_parser() -> argparse.ArgumentParser:
+    """Build the CLI parser for the step2-b trace-candidate viewer."""
+
     parser = argparse.ArgumentParser(description="Render the step2-b trace-candidate visualizer")
     parser.add_argument("--case-path", type=Path, default=DEFAULT_CASE_PATH, help="Input JSON case path")
     parser.add_argument("--save-path", type=Path, default=None, help="Optional output image path")
@@ -608,6 +690,8 @@ def build_argument_parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
+    """Run the step2-b trace-candidate viewer as a script."""
+
     args = build_argument_parser().parse_args()
     figure = create_figure(case_path=args.case_path)
     return save_or_show_figure(figure, save_path=args.save_path, no_show=args.no_show)

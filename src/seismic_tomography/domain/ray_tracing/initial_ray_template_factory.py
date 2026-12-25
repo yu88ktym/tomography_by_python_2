@@ -1,3 +1,9 @@
+"""初期波線 template 群を生成するモジュールです。
+
+step2 で使う direct / turning / headwave / surface-reflected family の seed geometry を、
+地震学的な位相名と不連続面名に対応づけて生成します。
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -14,12 +20,39 @@ from seismic_tomography.domain.ray_path import RayPath
 Path3 = NDArray[np.float64]
 InitialRayTemplateKind = Literal["direct", "layer_dive", "turning", "headwave"]
 _DEFAULT_BOUNDARY_SOURCE_SPLIT_DISTANCE_KM = 5.0e-4
+"""Type: float.
+
+Default: 5.0e-4 km.
+Constraints: 0 以上の有限値として使います。
+Mutability: module 内定数として扱います。
+"""
+
 _SOURCE_INITIALIZATION_SUFFIX_PATTERN = re.compile(
     r"^(?P<base>.+?) \[source initialized (?P<direction>above|below) (?P<surface>[^\]]+)\]$"
 )
+"""Type: re.Pattern[str].
+
+Default: source split suffix を読む正規表現です。
+Constraints: `[source initialized above|below ...]` の形式だけに一致します。
+Mutability: module 内定数として扱います。
+"""
 
 
 def _as_point3(point: Point3) -> NDArray[np.float64]:
+    """3 次元点を template factory の内部表現へ正規化します。
+
+    関数の目的:
+        震源・観測点を shape (3,) の有限 float64 配列へ揃えます。
+
+    Args:
+        point: 3 要素の空間点です。
+
+    Returns:
+        NDArray[np.float64]: shape (3,) の有限配列を返します。
+
+    Raises:
+        ValueError: shape が (3,) でない、または非有限値を含む場合に送出します。
+    """
     array = np.asarray(point, dtype=np.float64)
     if array.shape != (3,):
         raise ValueError(f"Expected shape (3,), got {array.shape}")
@@ -29,6 +62,21 @@ def _as_point3(point: Point3) -> NDArray[np.float64]:
 
 
 def _as_path3(path: Path3) -> NDArray[np.float64]:
+    """anchor point 列を template の内部表現へ正規化します。
+
+    関数の目的:
+        template が保持する経路点列を shape (N, 3) の有限配列へ揃えます。
+
+    Args:
+        path: 3 成分座標を N 点並べた path 列です。
+
+    Returns:
+        NDArray[np.float64]: shape (N, 3) の有限配列を返します。
+
+    Raises:
+        ValueError: 2 次元でない、各点が 3 成分でない、点数が 2 未満、
+            または非有限値を含む場合に送出します。
+    """
     array = np.asarray(path, dtype=np.float64)
     if array.ndim != 2 or array.shape[1] != 3:
         raise ValueError(f"Expected shape (N, 3), got {array.shape}")
@@ -40,6 +88,20 @@ def _as_path3(path: Path3) -> NDArray[np.float64]:
 
 
 def _normalize_template_kind(value: str) -> InitialRayTemplateKind:
+    """template kind 名を正規化します。
+
+    関数の目的:
+        文字列入力を `direct` / `layer_dive` / `turning` / `headwave` のいずれかへ制約します。
+
+    Args:
+        value: template kind 文字列です。
+
+    Returns:
+        InitialRayTemplateKind: 正規化済み kind を返します。
+
+    Raises:
+        ValueError: 未対応 kind の場合に送出します。
+    """
     normalized = str(value).strip().lower()
     if normalized not in {"direct", "layer_dive", "turning", "headwave"}:
         raise ValueError(f"Unsupported initial ray template kind: {value}")
@@ -47,6 +109,21 @@ def _normalize_template_kind(value: str) -> InitialRayTemplateKind:
 
 
 def _model_max_depth(earth_model: EarthModel, fallback_depth: float) -> float:
+    """EarthModel の最大深さを推定します。
+
+    関数の目的:
+        turning 候補や最深 fallback を作る際の深さ上限を決めます。
+
+    Args:
+        earth_model: 速度モデルを持つ EarthModel です。
+        fallback_depth: 深さ軸情報が取得できない場合の代替深さです。
+
+    Returns:
+        float: モデルから読める最大深さ、または fallback_depth を返します。
+
+    Raises:
+        Raises はありません。
+    """
     velocity_model_depths = getattr(earth_model.velocity_model, "depths", None)
     if velocity_model_depths is not None:
         return float(max(np.max(np.asarray(velocity_model_depths, dtype=np.float64)), fallback_depth))
@@ -59,6 +136,20 @@ def _model_max_depth(earth_model: EarthModel, fallback_depth: float) -> float:
 
 
 def _collapse_consecutive_duplicate_points(points: NDArray[np.float64]) -> NDArray[np.float64]:
+    """連続重複点を 1 点へ畳み込みます。
+
+    関数の目的:
+        surface reflection や境界挿入で生じる連続重複点を除去し、seed path を簡潔に保ちます。
+
+    Args:
+        points: shape (N, 3) の点列です。
+
+    Returns:
+        NDArray[np.float64]: 連続重複を除いた点列を返します。
+
+    Raises:
+        Raises はありません。
+    """
     if points.shape[0] <= 1:
         return points
 
@@ -71,6 +162,20 @@ def _collapse_consecutive_duplicate_points(points: NDArray[np.float64]) -> NDArr
 
 
 def _display_discontinuity_name(name: str) -> str:
+    """不連続面名を表示向けに整形します。
+
+    関数の目的:
+        `conrad` のような内部名を `Conrad` のような候補表示名へ変換します。
+
+    Args:
+        name: 不連続面名です。
+
+    Returns:
+        str: 先頭文字だけ大文字化した表示名を返します。
+
+    Raises:
+        Raises はありません。
+    """
     normalized = str(name).strip()
     if not normalized:
         return normalized
@@ -78,6 +183,21 @@ def _display_discontinuity_name(name: str) -> str:
 
 
 def _recognized_phase_label(rule_name: str) -> str | None:
+    """候補名先頭から位相 family を推定します。
+
+    関数の目的:
+        `P direct` や `pP via Conrad` のような rule 名から phase label を読み出します。
+
+    Args:
+        rule_name: rule 名文字列です。
+
+    Returns:
+        str | None: `P` / `S` / `pP` / `sS` / `pS` / `sP` のいずれか、
+            認識できない場合は None を返します。
+
+    Raises:
+        Raises はありません。
+    """
     first_token = str(rule_name).strip().split(maxsplit=1)[0]
     if not first_token:
         return None
@@ -98,6 +218,23 @@ def _canonical_rule_name(
     template_kind: InitialRayTemplateKind,
     target_discontinuity_name: str | None,
 ) -> str:
+    """legacy 名を current の正規候補名へ変換します。
+
+    関数の目的:
+        `P via Conrad` のような旧名を `P turning below Conrad` に揃え、
+        viewer / test / docs 間の名称差異をなくします。
+
+    Args:
+        raw_name: 生の rule 名です。
+        template_kind: rule の kind です。
+        target_discontinuity_name: layer_dive / headwave の対象境界名です。
+
+    Returns:
+        str: 正規化済みの候補名を返します。
+
+    Raises:
+        Raises はありません。
+    """
     normalized_name = " ".join(str(raw_name).strip().split())
     phase_label = _recognized_phase_label(normalized_name)
     if phase_label is None:
@@ -120,11 +257,41 @@ def _canonical_rule_name(
 
 
 def format_source_initialized_name(base_name: str, surface_name: str, *, from_above: bool) -> str:
+    """source split 由来の候補名 suffix を付与します。
+
+    関数の目的:
+        震源が境界近傍にあるとき、上側初期化か下側初期化かを候補名へ埋め込みます。
+
+    Args:
+        base_name: 基本候補名です。
+        surface_name: 境界名です。
+        from_above: 境界上側から初期化した候補かどうかです。
+
+    Returns:
+        str: `[source initialized above|below ...]` 付き候補名を返します。
+
+    Raises:
+        Raises はありません。
+    """
     direction = "above" if from_above else "below"
     return f"{base_name} [source initialized {direction} {_display_discontinuity_name(surface_name)}]"
 
 
 def strip_source_initialization_suffix(candidate_name: str) -> str:
+    """source split suffix を除いた基本候補名を返します。
+
+    関数の目的:
+        viewer や選択結果表示で、物理的候補名と source 初期化ラベルを分けて扱います。
+
+    Args:
+        candidate_name: source split suffix を含む場合がある候補名です。
+
+    Returns:
+        str: suffix を除去した基本候補名を返します。
+
+    Raises:
+        Raises はありません。
+    """
     normalized_name = str(candidate_name).strip()
     match = _SOURCE_INITIALIZATION_SUFFIX_PATTERN.match(normalized_name)
     if match is None:
@@ -133,6 +300,20 @@ def strip_source_initialization_suffix(candidate_name: str) -> str:
 
 
 def source_initialization_label(candidate_name: str) -> str:
+    """候補名から source 初期化ラベルだけを取り出します。
+
+    関数の目的:
+        viewer が `above Conrad` のような短い初期化ラベルを表示できるようにします。
+
+    Args:
+        candidate_name: source split suffix を含む場合がある候補名です。
+
+    Returns:
+        str: `none` または `above/below <surface>` を返します。
+
+    Raises:
+        Raises はありません。
+    """
     normalized_name = str(candidate_name).strip()
     match = _SOURCE_INITIALIZATION_SUFFIX_PATTERN.match(normalized_name)
     if match is None:
@@ -142,6 +323,22 @@ def source_initialization_label(candidate_name: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class InitialRayGenerationRule:
+    """初期波線 1 family の生成条件を表します。
+
+    クラスの責務:
+        direct / layer_dive / turning / headwave のいずれかの候補 family を作るために必要な
+        kind、境界名、turning ratio、surface reflection 有無を保持します。
+
+    ライフサイクル / 状態:
+        生成時に kind・境界名・候補名を正規化し、kind ごとの必須条件を検証します。
+        生成後は不変値オブジェクトとして扱います。
+
+    注意すべき仕様・制限:
+        - `turning` は `turning_depth_ratio` が必須です。
+        - `layer_dive` / `headwave` は対象境界名が必須です。
+        - 旧候補名は current の正規名へ変換されます。
+    """
+
     name: str
     template_kind: InitialRayTemplateKind
     enabled: bool = True
@@ -151,6 +348,18 @@ class InitialRayGenerationRule:
     surface_reflection: bool = False
 
     def __post_init__(self) -> None:
+        """rule 名と kind 依存制約を正規化・検証します。
+
+        関数の目的:
+            step2 の候補生成ルールが曖昧な状態で使われないようにします。
+
+        Returns:
+            None: 不変値オブジェクトの生成を完了します。
+
+        Raises:
+            ValueError: 候補名が空、kind が未対応、必須境界名や turning ratio が不足、
+                または不要項目が混入している場合に送出します。
+        """
         normalized_name = str(self.name).strip()
         if not normalized_name:
             raise ValueError("Initial ray rule name must not be empty")
@@ -191,6 +400,18 @@ class InitialRayGenerationRule:
 
     @staticmethod
     def _normalize_discontinuity_name(value: str | None, *, fallback: str | None) -> str | None:
+        """境界名入力を空白処理付きで正規化します。
+
+        Args:
+            value: 優先する境界名です。
+            fallback: value が None のときに使う代替境界名です。
+
+        Returns:
+            str | None: 空でない境界名、または None を返します。
+
+        Raises:
+            Raises はありません。
+        """
         candidate = value if value is not None else fallback
         if candidate is None:
             return None
@@ -200,11 +421,31 @@ class InitialRayGenerationRule:
 
 @dataclass(frozen=True, slots=True)
 class InitialRayTemplate:
+    """初期波線の anchor point 列を保持する template です。
+
+    クラスの責務:
+        candidate 名と template 種別、anchor point 列を保持し、必要に応じて RayPath seed へ変換します。
+
+    ライフサイクル / 状態:
+        生成時に name・template_kind・anchor_points を正規化し、その後は不変 DTO として扱います。
+
+    注意すべき仕様・制限:
+        anchor_points は少なくとも 2 点必要です。
+    """
+
     name: str
     template_kind: InitialRayTemplateKind
     anchor_points: Path3
 
     def __post_init__(self) -> None:
+        """template 名と anchor point 列を正規化します。
+
+        Returns:
+            None: 不変 DTO の生成を完了します。
+
+        Raises:
+            ValueError: name が空、template kind が未対応、または anchor_points が不正な場合に送出します。
+        """
         normalized_name = str(self.name).strip()
         if not normalized_name:
             raise ValueError("Initial ray template name must not be empty")
@@ -213,6 +454,20 @@ class InitialRayTemplate:
         object.__setattr__(self, "anchor_points", _as_path3(self.anchor_points))
 
     def to_ray_path(self, phase: str) -> RayPath:
+        """template を RayPath seed へ変換します。
+
+        関数の目的:
+            初期候補生成後の tracing に使う RayPath を構築します。
+
+        Args:
+            phase: seed RayPath に設定する propagation phase です。
+
+        Returns:
+            RayPath: anchor point 列を持つ seed RayPath を返します。
+
+        Raises:
+            ValueError: RayPath 側の phase / path 制約に違反した場合に送出します。
+        """
         return RayPath(
             phase=phase,
             receiver=self.anchor_points[0].copy(),
@@ -222,11 +477,34 @@ class InitialRayTemplate:
 
 
 class InitialRayTemplateFactory:
+    """震源・観測点・rule 群から初期波線 template 群を生成します。
+
+    クラスの責務:
+        step2 で比較対象とする複数の初期波線候補を、EarthModel と rule 群から生成します。
+
+    ライフサイクル / 状態:
+        生成時に EarthModel と boundary-source split 距離を保持します。
+        各 `create_templates(...)` 呼び出しは stateless に候補群を返します。
+
+    注意すべき仕様・制限:
+        - 震源が境界近傍にある場合は source split 候補が増えます。
+        - 生成後に不連続面交点を明示点として挿入します。
+    """
+
     def __init__(
         self,
         earth_model: EarthModel,
         boundary_source_split_distance_km: float = _DEFAULT_BOUNDARY_SOURCE_SPLIT_DISTANCE_KM,
     ):
+        """factory の依存関係を受け取ります。
+
+        Args:
+            earth_model: 候補生成に使う EarthModel です。
+            boundary_source_split_distance_km: 境界近傍 source を上側・下側へ置き分ける距離です。
+
+        Raises:
+            ValueError: boundary_source_split_distance_km が 0 以上の有限値でない場合に送出します。
+        """
         self.earth_model = earth_model
         self.boundary_source_split_distance_km = self._validate_non_negative_distance(
             boundary_source_split_distance_km,
@@ -239,6 +517,24 @@ class InitialRayTemplateFactory:
         receiver_point: Point3,
         rules: tuple[InitialRayGenerationRule, ...] | list[InitialRayGenerationRule],
     ) -> list[InitialRayTemplate]:
+        """rule 群から template 群を生成します。
+
+        関数の目的:
+            direct / turning / headwave / layer_dive 候補を作り、必要なら source split と
+            不連続面交点挿入を施した template 一覧を返します。
+
+        Args:
+            source_point: 震源座標です。
+            receiver_point: 観測点座標です。
+            rules: 候補生成ルール列です。
+
+        Returns:
+            list[InitialRayTemplate]: enabled な rule から生成された template 群を返します。
+
+        Raises:
+            ValueError: 点座標や rule 条件が不正な場合に送出します。
+            KeyError: 指定境界名が EarthModel に存在しない場合に下位呼び出しから送出されます。
+        """
         source = _as_point3(source_point)
         receiver = _as_point3(receiver_point)
 
@@ -266,6 +562,7 @@ class InitialRayTemplateFactory:
         source: NDArray[np.float64],
         receiver: NDArray[np.float64],
     ) -> list[tuple[str, NDArray[np.float64]]]:
+        """1 rule から source split を含む template 変種群を作ります。"""
         anchor_points = self._build_anchor_points(rule=rule, source=source, receiver=receiver)
         split_surface = self._source_split_surface(source)
         if split_surface is None:
@@ -287,6 +584,7 @@ class InitialRayTemplateFactory:
         source: NDArray[np.float64],
         receiver: NDArray[np.float64],
     ) -> NDArray[np.float64]:
+        """rule 種別に応じた基本 anchor point 列を組み立てます。"""
         if rule.surface_reflection:
             return self._build_surface_reflected_anchor_points(rule=rule, source=source, receiver=receiver)
         if rule.template_kind == "direct":
@@ -315,6 +613,7 @@ class InitialRayTemplateFactory:
         source: NDArray[np.float64],
         receiver: NDArray[np.float64],
     ) -> NDArray[np.float64]:
+        """pP 系候補の地表反射付き anchor point 列を生成します。"""
         if float(source[2]) <= 0.0:
             raise ValueError("surface_reflection templates require a subsurface source")
 
@@ -344,6 +643,7 @@ class InitialRayTemplateFactory:
         receiver: NDArray[np.float64],
         discontinuity_name: str,
     ) -> NDArray[np.float64]:
+        """指定不連続面の下側で turning する layer-dive seed を生成します。"""
         horizontal_midpoint = np.array(
             [
                 0.5 * (receiver[0] + source[0]),
@@ -379,6 +679,7 @@ class InitialRayTemplateFactory:
         receiver: NDArray[np.float64],
         turning_depth_ratio: float,
     ) -> NDArray[np.float64]:
+        """モデル深さ上限に対する比率で turning point を置く seed を生成します。"""
         deepest_endpoint_depth = float(max(receiver[2], source[2]))
         max_model_depth = _model_max_depth(self.earth_model, deepest_endpoint_depth)
         turning_depth = deepest_endpoint_depth + turning_depth_ratio * (max_model_depth - deepest_endpoint_depth)
@@ -398,6 +699,7 @@ class InitialRayTemplateFactory:
         receiver: NDArray[np.float64],
         discontinuity_name: str,
     ) -> NDArray[np.float64]:
+        """指定不連続面に沿う headwave 風の 4 点 seed を生成します。"""
         receiver_depth = self.earth_model.discontinuity_depth(discontinuity_name, receiver)
         source_depth = self.earth_model.discontinuity_depth(discontinuity_name, source)
         points = np.array(
@@ -417,6 +719,7 @@ class InitialRayTemplateFactory:
         horizontal_point: NDArray[np.float64],
         fallback_depth: float,
     ) -> float:
+        """指定境界より一つ深い境界深さ、または fallback 深さを返します。"""
         current_depth = self.earth_model.discontinuity_depth(discontinuity_name, horizontal_point)
         deeper_depths = [
             float(surface.depth_at(horizontal_point))
@@ -428,6 +731,7 @@ class InitialRayTemplateFactory:
         return float(min(deeper_depths))
 
     def _insert_discontinuity_points(self, points: NDArray[np.float64]) -> NDArray[np.float64]:
+        """seed path と不連続面の交点を明示頂点として挿入します。"""
         if points.shape[0] < 2 or not self.earth_model.discontinuities:
             return _collapse_consecutive_duplicate_points(points)
 
@@ -452,6 +756,7 @@ class InitialRayTemplateFactory:
         start_point: NDArray[np.float64],
         end_point: NDArray[np.float64],
     ) -> list[tuple[float, NDArray[np.float64]]]:
+        """1 区間が横切る不連続面交点を区間パラメータ順に返します。"""
         crossings: list[tuple[float, NDArray[np.float64]]] = []
         for surface in self.earth_model.discontinuities:
             parameter = self._intersection_parameter_with_surface(start_point, end_point, surface)
@@ -465,6 +770,7 @@ class InitialRayTemplateFactory:
         return crossings
 
     def _source_split_surface(self, source: NDArray[np.float64]):
+        """震源近傍にある最も近い不連続面を返します。"""
         if self.boundary_source_split_distance_km <= 0.0:
             return None
         closest_surface = None
@@ -486,6 +792,7 @@ class InitialRayTemplateFactory:
         *,
         from_above: bool,
     ) -> NDArray[np.float64]:
+        """source の手前に境界上側または下側の初期化点を 1 点挿入します。"""
         branch_point = source.copy()
         offset = self.boundary_source_split_distance_km
         branch_point[2] = float(surface.depth_at(source[:2])) + (-offset if from_above else offset)
@@ -495,6 +802,7 @@ class InitialRayTemplateFactory:
 
     @staticmethod
     def _validate_non_negative_distance(value: float, parameter_name: str) -> float:
+        """0 以上の有限距離パラメータを検証します。"""
         distance = float(value)
         if not np.isfinite(distance) or distance < 0.0:
             raise ValueError(f"{parameter_name} must be a non-negative finite number")
@@ -506,6 +814,7 @@ class InitialRayTemplateFactory:
         end_point: NDArray[np.float64],
         surface,
     ) -> float | None:
+        """区間と不連続面の交点パラメータを二分法で求めます。"""
         tolerance = 1.0e-12
         segment_vector = end_point - start_point
 

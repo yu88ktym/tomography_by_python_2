@@ -194,7 +194,7 @@ experiments/
 
 - RayTracingService: application 層のユースケース実行役です。phase の正規化、source-receiver 組の展開、使用する solver の解決を担当します。
 - RayTracingFactory: domain 層の波線 solver 抽象です。単一の source-receiver ペアに対して、どのアルゴリズムで 1 本の RayPath を計算するかを定義します。
-- PseudoBendingAndSnellRayTracingFactory: RayTracingFactory の current 実装です。pseudo-bending と将来の Snell 境界更新を担う具象 solver です。
+- PseudoBendingAndSnellRayTracingFactory: RayTracingFactory の current 実装です。boundary vertex の Snell 更新、interior point の pseudo-bending、topology 制約、停止判定を担う具象 solver です。
 
 特に重要なのは、RayTracingService は「複数ペアをどう流すか」を決める application service であり、RayTracingFactory は「1 ペアをどう解くか」を決める domain algorithm だという点です。
 
@@ -402,15 +402,13 @@ current 実装の solver は、次の 3 段階で RayPath を作ります。
 
 1. headwave 風の 4 点初期波線を作る
 2. `_add_discontinuities_cross_point()` で不連続面交点を挿入する
-3. `iterate_ray_path()` で反復更新する
+3. `iterate_ray_path()` で Snell 更新、pseudo-bending、必要に応じた中点追加を反復する
 
-ただし、current code では次の 1 点が未実装です。
+`_add_discontinuities_cross_point()` は step1-a として実装済みで、segment と不連続面の交差を path 順に挿入し、`discontinuity_cross_index` を boundary vertex として更新します。
+`_snell_law(ray_path)` は step1-b として実装済みで、boundary vertex を surface 上で局所走時が短くなる位置へ補正します。
 
-- `_snell_law(ray_path)` は `pass`
-
-`_add_discontinuities_cross_point()` は step1-a として実装済みで、segment と不連続面の交差を path 順に挿入し、`discontinuity_cross_index` を固定点として更新します。
-
-したがって、現時点で実際に動いている数値更新の中心は `_pseudo_bending()`、中点追加ロジック、固定境界交点挿入です。
+したがって、現時点の数値更新は「境界上は Snell 更新、層内は pseudo-bending、candidate family の維持は topology 制約」という分業で動いています。
+詳細は [pseudo_bending_and_snell_ray_tracing_factory.md](pseudo_bending_and_snell_ray_tracing_factory.md) を参照してください。
 
 ### 7.2 current pseudo-bending アルゴリズム
 
@@ -440,7 +438,7 @@ sequenceDiagram
     RF->>RF: insert discontinuity-cross points
 
     loop iteration = 1..max_iterations
-        RF->>RF: try boundary Snell update<br/>current: pass
+        RF->>RF: apply boundary Snell update
         RF->>RF: apply pseudo-bending
         RF->>EM: velocity_at()<br/>gradient_at()
         EM-->>RF: local velocity field
@@ -656,6 +654,8 @@ current の step2 visualizer では seed family を区別するため、基本�
 | <a id="strategy-step2-a"></a>step2-a | InitialRayGenerationRule、InitialRayTemplateFactory | experiments/test_step2/template_preview/ | source、receiver、velocity_model.layers、discontinuities、template_rules | 初版実装済み。候補群の geometry が case JSON から意図どおりに生成される |
 | <a id="strategy-step2-b"></a>step2-b | InitialRayFamilyBuilder、InitialRayCandidateSelectionService | experiments/test_step2/trace_candidates/ | source、receiver、velocity_model.layers、discontinuities、template_rules、solver | 初版実装済み。全候補の収束結果と選択理由を比較できる |
 | [step2-c / 9.1](#strategy-step2-c) | PseudoBendingAndSnellRayTracingFactory の family topology 制約整理 | experiments/test_step1/c_pseudo_bending_and_snell/、experiments/test_step2/trace_candidates/ | solver.topology_violation_streak_limit、境界近傍 source case、短い source-boundary segment | 一部実装済み。現在は「いったん自由に動かしてから許容層へ戻す」方式で family を守っており、完全版では最初から各点の動ける層と rigid segment を決める |
+
+step2-a と step2-b の current 実装詳細は [initial_ray_generation.md](initial_ray_generation.md)、solver 側の current 挙動は [pseudo_bending_and_snell_ray_tracing_factory.md](pseudo_bending_and_snell_ray_tracing_factory.md) を参照してください。
 
 #### step2 の sequence
 

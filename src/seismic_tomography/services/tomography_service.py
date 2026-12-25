@@ -1,4 +1,6 @@
 
+"""Tomography workflow を直列実行する application service です。"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -17,7 +19,11 @@ from seismic_tomography.settings import Settings
 
 @dataclass(slots=True)
 class LoadedInputs:
-    """port 層からロードしたドメイン入力をまとめた DTO です."""
+    """port 層からロードした入力群を束ねる DTO です。
+
+    クラスの責務:
+        EarthModel、Source、Receiver、Picking を一度に次段へ渡せる形へまとめます。
+    """
 
     earth_model: EarthModel
     sources: list[Source]
@@ -27,7 +33,11 @@ class LoadedInputs:
 
 @dataclass(slots=True)
 class TomographyResult:
-    """トモグラフィー実行結果を保持する DTO です."""
+    """Tomography workflow の出力 DTO です。
+
+    クラスの責務:
+        tracing 結果、pickings、inversion 結果を presenter へ渡す単位で保持します。
+    """
 
     traced_rays: list[TracedRay] = field(default_factory=list)
     pickings: list[Picking] = field(default_factory=list)
@@ -35,6 +45,7 @@ class TomographyResult:
 
     @property
     def ray_paths(self):
+        """traced ray から RayPath 一覧だけを取り出します。"""
         return [traced_ray.ray_path for traced_ray in self.traced_rays]
 
 
@@ -53,6 +64,7 @@ class TomographyService:
         receivers_port: ReceiversPort,
         result_presenter: ResultPresenterPort | None = None,
     ) -> None:
+        """workflow 実行に必要な settings と port 実装を受け取ります。"""
         self.settings = settings
         self.earth_model_port = earth_model_port
         self.sources_port = sources_port
@@ -61,7 +73,7 @@ class TomographyService:
         self._latest_result: TomographyResult | None = None
 
     def load_inputs(self) -> LoadedInputs:
-        """port 経由で必要な domain object 群をロードします."""
+        """port 経由で tracing / inversion に必要な入力をロードします。"""
         earth_model = self.earth_model_port.read_earth_model()
         sources, pickings = self.sources_port.read_sources_and_pickings()
         receivers = self.receivers_port.read_receivers()
@@ -73,7 +85,7 @@ class TomographyService:
         )
 
     def build_ray_tracing_service(self, inputs: LoadedInputs) -> RayTracingService:
-        """ロード済み入力から ray tracing のユースケースを組み立てます."""
+        """ロード済み入力から ray tracing 用 service を組み立てます。"""
         return RayTracingService(
             earth_model=inputs.earth_model,
             ray_solver=None,
@@ -83,25 +95,27 @@ class TomographyService:
         )
 
     def build_inversion_service(self) -> InversionService:
-        """設定に従って inversion のユースケースを組み立てます."""
+        """settings に従って inversion service を組み立てます。"""
         return InversionService(settings=self.settings)
 
     def run(self) -> TomographyResult:
-        """現在実装済みのユースケースを順に実行します."""
+        """現在実装済みの tracing / inversion workflow を順に実行します。
+
+        関数の目的:
+            入力ロード、picking 単位の ray tracing、必要に応じた inversion を直列に実行します。
+
+        Returns:
+            TomographyResult: 実行結果をまとめた DTO を返します。
+        """
         inputs = self.load_inputs()
-        
-        # 波線追跡の実行と、追跡結果を用いたインバージョンの実行を行います。
+
         traced_rays: list[TracedRay] = []
         if self.settings.enable_ray_tracing:
-            # 波線追跡処理を実施する場合、震源-観測点のペアを検測値データの分だけ作成し実行します。
-            # （観測走時-理論走時の計算が不可能なペアはループ含まれず、スキップされます。）
             ray_tracing_service = self.build_ray_tracing_service(inputs)
-            
-            source_by_id = {source.identifier: source.location for source in inputs.sources} # 震源id -> 座標
-            receiver_by_id = {receiver.identifier: receiver.location for receiver in inputs.receivers} # 観測点id -> 座標
+
+            source_by_id = {source.identifier: source.location for source in inputs.sources}
+            receiver_by_id = {receiver.identifier: receiver.location for receiver in inputs.receivers}
             for picking in inputs.pickings:
-                # (Check!) 検測値データに含まれる震源idと観測点idが、ロードした震源・観測点のどちらにも存在することを確認します。
-                # 含まれない場合データの整合性が取れないとして、ログを出しますが、処理は継続します。
                 if picking.source_id not in source_by_id:
                     print(f"Unknown source_id in picking: {picking.source_id}")
                 if picking.receiver_id not in receiver_by_id:
@@ -140,7 +154,17 @@ class TomographyService:
         return result
 
     def save_results(self, result: TomographyResult | None = None) -> dict[str, Path]:
-        """直近の実行結果を presenter へ渡して保存します."""
+        """実行結果を presenter へ渡して保存します。
+
+        Args:
+            result: 明示保存したい結果です。省略時は直近の `run()` 結果を使います。
+
+        Returns:
+            dict[str, Path]: 出力種別ごとの保存先 path を返します。
+
+        Raises:
+            ValueError: 保存対象結果または presenter が未設定の場合に送出します。
+        """
         target = result or self._latest_result
         if target is None:
             raise ValueError("No tomography result is available to save")

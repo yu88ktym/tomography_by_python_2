@@ -1,3 +1,9 @@
+"""Pseudo-bending と Snell 更新で RayPath を反復最適化する solver 群です。
+
+RayTracingService から呼ばれる単一 source-receiver pair 向け solver contract と、
+その具象実装 `PseudoBendingAndSnellRayTracingFactory` を定義します。
+"""
+
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from time import perf_counter
@@ -25,6 +31,7 @@ _SURFACE_BOUNDARY = FixedDepthDiscontinuity(name="surface", depth=0.0)
 
 
 def _model_max_depth(earth_model: EarthModel, fallback_depth: float) -> float:
+    """EarthModel から solver が使う最大深さ上限を解決します。"""
     velocity_model_depths = getattr(earth_model.velocity_model, "depths", None)
     if velocity_model_depths is None:
         return float(fallback_depth)
@@ -37,7 +44,23 @@ def build_headwave_anchor_points(
     earth_model: EarthModel,
     turning_depth_ratio: float = 0.6,
 ) -> Path3:
-    """receiver -> receiver直下 -> source直下 -> source の 4 点折れ線を返します。"""
+    """headwave 風の 4 点初期折れ線を構築します。
+
+    関数の目的:
+        直達 2 点よりも深い初期 seed を与え、pseudo-bending が内部点を更新しやすい形で始めます。
+
+    Args:
+        source_point: 震源座標です。
+        receiver_point: 観測点座標です。
+        earth_model: 深さ上限参照に使う EarthModel です。
+        turning_depth_ratio: 端点の最深深さからモデル最深部へ向かう比率です。
+
+    Returns:
+        Path3: receiver 直下点と source 直下点を含む 4 点折れ線を返します。
+
+    Raises:
+        ValueError: turning_depth_ratio が 0.0 から 1.0 の範囲外の場合に送出します。
+    """
     if not 0.0 <= float(turning_depth_ratio) <= 1.0:
         raise ValueError("turning_depth_ratio must be between 0.0 and 1.0")
 
@@ -64,7 +87,7 @@ def build_headwave_initial_ray_path(
     earth_model: EarthModel,
     turning_depth_ratio: float = 0.6,
 ) -> RayPath:
-    """head wave を意識した 4 点初期波線を返します。"""
+    """headwave 風 4 点折れ線を RayPath seed へ変換します。"""
     return RayPath(
         phase=phase,
         receiver=np.asarray(receiver_point, dtype=np.float64),
@@ -79,6 +102,7 @@ def build_headwave_initial_ray_path(
 
 
 def copy_ray_path(ray_path: RayPath) -> RayPath:
+    """RayPath を独立コピーします。"""
     return RayPath(
         phase=ray_path.phase,
         receiver=ray_path.receiver.copy(),
@@ -93,6 +117,15 @@ def copy_ray_path(ray_path: RayPath) -> RayPath:
 
 @dataclass(slots=True)
 class PseudoBendingIterationDiagnostic:
+    """反復 1 回分の診断情報を保持します。
+
+    クラスの責務:
+        viewer と tests が、各 iteration の geometry 変化、収束指標、停止近傍状態を読み出せるようにします。
+
+    ライフサイクル / 状態:
+        `iterate_ray_path(...)` が各 iteration 後に 1 件生成し、外部へ immutable な観測結果として返します。
+    """
+
     iteration: int
     ray_path: Path3
     previous_ray_path_for_display: Path3
@@ -110,10 +143,15 @@ class PseudoBendingIterationDiagnostic:
     convergence_mode: str = OBSERVED_RESIDUAL_DELTA_CONVERGENCE
 
 class RayTracingFactory(ABC):
+    """単一 source-receiver pair の波線 solver contract です。
+
+    クラスの責務:
+        EarthModel 上で 1 本の RayPath を生成する抽象 API を定義します。
+
+    ライフサイクル / 状態:
+        具象 solver は EarthModel と iteration 制限を受け取り、直近実行の収束状態を保持します。
     """
-    このクラスは、地震波の伝播に関する物理的なモデルやアルゴリズムを実装し、震源と観測点の位置関係や
-    地震波の速度構造などを考慮して、地震波到達の最短経路を計算します。
-    """
+
     def __init__(self, earth_model: EarthModel, max_iterations: int):
         self.earth_model = earth_model
         self.convergence = False
@@ -128,19 +166,29 @@ class RayTracingFactory(ABC):
         phase: str,
         observed_travel_time: float | None,
     ) -> RayPath:
-        """settingsで指定されたアルゴリズムに基づいて、地震波の経路を計算するためのメソッドです。"""
+        """端点と phase から最終 RayPath を構築します。"""
         ...
     
     def _check_convergence(self) -> bool:
-        """波線の経路が収束したかどうかを判断するためのメソッドです。"""
+        """直近反復が収束済みかを返します。"""
         return self.convergence
 
 
 class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
+    """pseudo-bending と Snell 更新を組み合わせる現行 solver です。
+
+    クラスの責務:
+        初期 seed RayPath を受け取り、不連続面交点の固定、境界点の Snell 更新、
+        内部点の pseudo-bending 更新、中点細分化、収束判定を統合して最終 RayPath を返します。
+
+    ライフサイクル / 状態:
+        1 回の tracing 実行ごとに last_* 系の診断値を上書きします。
+
+    注意すべき仕様・制限:
+        - boundary vertex は pseudo-bending では動かさず、Snell 更新でのみ surface 上を動きます。
+        - topology 制約により、候補 family が意図しない層へ飛び込むことを抑制します。
     """
-    このクラスは、pseudo_bendingアルゴリズムとSnellの法則を使用して波線経路を計算します。
-    地震波速度不連続境界を含む構造における波線経路を正確に計算することができます。
-    """
+
     def __init__(
         self,
         earth_model: EarthModel,
@@ -156,6 +204,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         topology_violation_streak_limit: int = _DEFAULT_RAY_TRACING_ADVANCED_SETTINGS.topology_violation_streak_limit,
         min_subdividable_segment_length_km: float = _DEFAULT_RAY_TRACING_ADVANCED_SETTINGS.min_subdividable_segment_length_km,
     ):
+        """solver の数値設定と安全制約を受け取ります。"""
         super().__init__(earth_model=earth_model, max_iterations=max_iterations)
         self.update_scale_start = self._validate_update_scale(update_scale_start, "update_scale_start")
         self.update_scale_end = self._validate_update_scale(update_scale_end, "update_scale_end")
@@ -201,8 +250,22 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         phase: str,
         observed_travel_time: float | None,
     ) -> RayPath:
-        """
-        地震波線の最小経路を計算するためのアルゴリズムを実装します。
+        """端点から headwave 風 seed を作り、最終 RayPath まで反復します。
+
+        関数の目的:
+            solver の標準入口として、seed 生成から反復更新までを一括で実行します。
+
+        Args:
+            start_point: tracing 開始点です。RayTracingService では通常 source を渡します。
+            end_point: tracing 終了点です。RayTracingService では通常 receiver を渡します。
+            phase: P または S 系の propagation phase です。
+            observed_travel_time: observed residual mode の比較対象走時です。
+
+        Returns:
+            RayPath: 収束済み、または停止条件に達した最終 RayPath を返します。
+
+        Raises:
+            ValueError: observed_travel_time が現在の convergence mode に対して不足または不正な場合に送出します。
         """
         normalized_observed_travel_time = self._normalize_observed_travel_time(observed_travel_time)
 
@@ -224,6 +287,22 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         initial_ray_path: RayPath,
         observed_travel_time: float | None = None,
     ) -> tuple[RayPath, tuple[PseudoBendingIterationDiagnostic, ...]]:
+        """既存 seed RayPath から tracing を開始します。
+
+        関数の目的:
+            step2 の初期候補比較のように、外部で生成した seed geometry をそのまま solver へ渡します。
+
+        Args:
+            initial_ray_path: 反復開始に使う seed RayPath です。
+            observed_travel_time: observed residual mode の比較対象走時です。
+
+        Returns:
+            tuple[RayPath, tuple[PseudoBendingIterationDiagnostic, ...]]:
+                最終 RayPath と iteration 診断列を返します。
+
+        Raises:
+            ValueError: observed_travel_time が現在の convergence mode に対して不足または不正な場合に送出します。
+        """
         normalized_observed_travel_time = self._normalize_observed_travel_time(observed_travel_time)
 
         ray_path = copy_ray_path(initial_ray_path)
@@ -240,11 +319,20 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         ray_path: RayPath,
         observed_travel_time: float | None = None,
     ) -> list[PseudoBendingIterationDiagnostic]:
-        """収束または安全上限到達まで pseudo-bending を実行し、各反復の診断情報を返します。
+        """収束または停止条件到達まで solver 反復を実行します。
 
-        収束判定は settings で選んだ mode に従い、
-        observed_residual_delta では |T - Tobs| の更新量、
-        theoretical_travel_time_delta では T 自体の更新量を使います。
+        関数の目的:
+            Snell 更新、pseudo-bending 更新、中点追加、収束判定を 1 iteration 単位で繰り返します。
+
+        Args:
+            ray_path: その場更新する RayPath です。
+            observed_travel_time: observed residual mode の比較対象走時です。
+
+        Returns:
+            list[PseudoBendingIterationDiagnostic]: 各 iteration の診断情報を返します。
+
+        Raises:
+            ValueError: observed_travel_time が現在の convergence mode に対して不足または不正な場合に送出します。
         """
         normalized_observed_travel_time = self._normalize_observed_travel_time(observed_travel_time)
 
@@ -302,8 +390,6 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
             else:
                 previous_metric = convergence_metric
 
-            # 収束判定に使う主指標は mode ごとに変わりますが、
-            # 実際の打ち切りは常に「主指標の前回からの更新量」で判定します。
             residual_delta = (
                 np.inf if previous_iteration_metric is None else abs(previous_iteration_metric - convergence_metric)
             )
@@ -353,12 +439,12 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         if self.last_stop_reason is None:
             self.last_stop_reason = "max_iterations_reached"
 
-        # 最終的な理論走時は常に RayPath に確定値として保持します。
         ray_path.cal_travel_time(self.earth_model)
         self.last_elapsed_seconds = perf_counter() - started_at
         return diagnostics
 
     def _is_projected_no_progress_iteration(self, residual_delta: float) -> bool:
+        """拘束違反が続いたまま改善量が止まった iteration かを判定します。"""
         if self.last_constraint_violation_count == 0:
             return False
         if not np.isfinite(residual_delta):
@@ -366,8 +452,10 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         return bool(residual_delta <= self.convergence_tolerance)
     
     def _snell_law(self, ray_path: RayPath) -> None:
-        """
-        Snellの法則を適用して、波線全体のうち地震波不連続面上に位置している波線の屈折を計算します
+        """boundary vertex を Snell 条件に近づくよう surface 上で更新します。
+
+        関数の目的:
+            pseudo-bending では動かせない boundary vertex を、局所 3 点走時が短くなる方向へ移動します。
         """
         if ray_path.discontinuity_cross_index is None or ray_path.M == 0:
             return
@@ -392,6 +480,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         boundary_index: int,
         phase: str,
     ) -> NDArray[np.float64] | None:
+        """1 つの boundary vertex に bounded optimization を適用します。"""
         if boundary_index <= 0 or boundary_index >= path.shape[0] - 1:
             return None
 
@@ -481,8 +570,13 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         return candidate
     
     def _pseudo_bending(self, ray_path: RayPath, iteration_index: int = 0) -> float:
-        """
-        pseudo_bendingアルゴリズムを適用して、波線全体のうち地震波不連続面上に位置していない波線の経路を更新します。
+        """movable な interior point に pseudo-bending 更新を適用します。
+
+        関数の目的:
+            各 interior point を速度勾配の法線方向へ動かし、走時短縮方向の geometry を探します。
+
+        Returns:
+            float: 今回の interior point 更新量の最大値を返します。
         """
         self._initialize_segment_constraints(ray_path)
         self.last_update_scale = self._update_scale_for(iteration_index)
@@ -519,13 +613,13 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
 
         displacements = np.linalg.norm(next_interior[movable_mask] - current_interior[movable_mask], axis=1)
         residual = float(np.max(displacements)) if displacements.size > 0 else (np.inf if candidate_step_vectors.size > 0 else 0.0)
-        # create_ray/iterate_ray_path 側で判定するため、ここでは収束フラグを更新しません。
         return residual
     
     def _add_discontinuities_cross_point(self, ray_path: RayPath) -> None:
-        """
-        モデルに登録された地震波不連続面との交点を追加するためのメソッドです。
-        具体的な実装はここに記述します。
+        """RayPath と不連続面の交点を boundary vertex として挿入します。
+
+        関数の目的:
+            境界を横切る segment を明示的な交点頂点へ分割し、Snell 更新や固定制約の対象にします。
         """
         if ray_path.N < 2:
             ray_path.update_discontinuity_cross_index(None)
@@ -629,6 +723,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
             discontinuity_indices.append(index)
 
     def _detect_boundary_vertex_indices(self, path: Path3) -> NDArray[np.int64] | None:
+        """path 内で boundary surface 上にある頂点 index を検出します。"""
         if path.shape[0] <= 2:
             return None
 
@@ -643,7 +738,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         return np.asarray(boundary_indices, dtype=np.int64)
 
     def _add_middle_points(self, ray_path: RayPath) -> bool:
-        """各セグメントの中点を追加し、以後に更新可能な点を増やします。"""
+        """細分化可能な各 segment に中点を追加します。"""
         if ray_path.N < 2:
             self._last_insert_segment_mask = None
             return False
@@ -735,6 +830,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         return False
 
     def _movable_point_mask(self, ray_path: RayPath) -> NDArray[np.bool_]:
+        """pseudo-bending で更新可能な interior point を返します。"""
         interior_indices = np.arange(1, ray_path.N - 1, dtype=np.int64)
         movable = np.ones(interior_indices.shape[0], dtype=bool)
         if ray_path.discontinuity_cross_index is None:
@@ -801,6 +897,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         path: NDArray[np.float64],
         phase: str,
     ) -> NDArray[np.float64]:
+        """現在 path から pseudo-bending の更新候補点列を計算します。"""
         previous_points = path[:-2]
         current_points = path[1:-1]
         next_points = path[2:]
@@ -855,6 +952,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         chord_lengths: NDArray[np.float64],
         normal_gradient_components: NDArray[np.float64],
     ) -> NDArray[np.float64]:
+        """pseudo-bending の法線移動半径を fixed-point iteration で解きます。"""
         radii = np.zeros_like(midpoint_velocities)
         trial_velocities = np.maximum(current_velocities.copy(), self.pseudo_bending_epsilon)
         safe_midpoint = np.maximum(midpoint_velocities, self.pseudo_bending_epsilon)
@@ -893,6 +991,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         return np.inf
 
     def _initialize_segment_constraints(self, ray_path: RayPath) -> None:
+        """各 segment が属する層の上下境界を初期化します。"""
         segment_count = ray_path.N - 1
         if segment_count <= 0:
             self._segment_lower_surfaces = None
@@ -990,6 +1089,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         interior_points: NDArray[np.float64],
         movable_mask: NDArray[np.bool_],
     ) -> tuple[NDArray[np.float64], int]:
+        """更新候補点を許容層内へ clip し、family topology を保ちます。"""
         constrained_points = interior_points.copy()
         if not np.any(movable_mask):
             return constrained_points, 0
@@ -1031,6 +1131,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         convergence_metric: float,
         convergence_metric_delta: float,
     ) -> bool:
+        """収束がまだ粗い偶数 iteration で細分化するかを判定します。"""
         if self.ray_tracing_convergence_mode == OBSERVED_RESIDUAL_DELTA_CONVERGENCE:
             if convergence_metric <= self.convergence_tolerance:
                 return False
@@ -1048,6 +1149,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         ray_path: RayPath,
         observed_travel_time: float | None,
     ) -> tuple[float, float, float]:
+        """収束判定指標、理論走時、objective residual をまとめて計算します。"""
         theoretical_travel_time = ray_path.cal_travel_time(self.earth_model)
         objective_residual = self._objective_residual(theoretical_travel_time, observed_travel_time)
         if self.ray_tracing_convergence_mode == OBSERVED_RESIDUAL_DELTA_CONVERGENCE:
@@ -1059,6 +1161,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         theoretical_travel_time: float,
         observed_travel_time: float | None,
     ) -> float:
+        """観測走時がある場合のみ objective residual を返します。"""
         if observed_travel_time is None:
             return np.nan
         return self._travel_time_rms(theoretical_travel_time, observed_travel_time)
@@ -1068,6 +1171,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         previous_path: Path3,
         current_path: Path3,
     ) -> Path3:
+        """細分化後表示用に、前回 path を現在頂点数へ合わせ込みます。"""
         if self._last_insert_segment_mask is None:
             return current_path.copy()
 
@@ -1083,6 +1187,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         return aligned_path
 
     def _relative_residual_delta(self, previous_residual: float | None, residual: float) -> float:
+        """前 iteration に対する相対更新量を返します。"""
         if previous_residual is None:
             return np.inf
         if not np.isfinite(previous_residual) or previous_residual <= self.pseudo_bending_epsilon:
@@ -1094,7 +1199,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         ray_path: RayPath,
         observed_travel_time: float,
     ) -> float:
-        """現在の RayPath から走時計算を行い、観測走時に対する RMS 残差を返します。"""
+        """現在の RayPath に対する observed travel time 残差を返します。"""
         theoretical_travel_time = ray_path.cal_travel_time(self.earth_model)
         return self._travel_time_rms(theoretical_travel_time, observed_travel_time)
 
@@ -1106,6 +1211,7 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         return float(abs(theoretical - observed))
 
     def _update_scale_for(self, iteration_index: int) -> float:
+        """iteration index に応じた update scale を線形補間で返します。"""
         if self.max_iterations <= 1:
             return self.update_scale_start
         normalized_iteration = float(np.clip(iteration_index, 0, self.max_iterations - 1)) / float(self.max_iterations - 1)
@@ -1124,9 +1230,11 @@ class PseudoBendingAndSnellRayTracingFactory(RayTracingFactory):
         return scalar
 
     def _validate_convergence_mode(self, value: str) -> str:
+        """収束モード名を settings 正規形へ変換します。"""
         return normalize_ray_tracing_convergence_mode(value)
 
     def _normalize_observed_travel_time(self, observed_travel_time: float | None) -> float | None:
+        """現在の convergence mode に応じて observed travel time を検証します。"""
         if observed_travel_time is None:
             if self.ray_tracing_convergence_mode == OBSERVED_RESIDUAL_DELTA_CONVERGENCE:
                 raise ValueError(

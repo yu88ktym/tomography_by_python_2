@@ -1,3 +1,5 @@
+"""ray tracing use case をまとめる application service です。"""
+
 from __future__ import annotations
 
 from typing import Protocol, Sequence
@@ -18,6 +20,8 @@ from seismic_tomography.services.initial_ray_candidate_selection_service import 
 
 
 class RayTracingSettings(Protocol):
+    """RayTracingService が依存する設定の最小契約です。"""
+
     ray_solver_algorithm: str
     max_iterations: int
     phase: str | None
@@ -31,10 +35,20 @@ class RayTracingSettings(Protocol):
 
 
 class RayTracingService:
-    """
-    既にロード済みの EarthModel、震源一覧、観測点一覧を使って波線経路を生成するユースケースです。
+    """EarthModel と観測入力から波線を生成する use case です。
 
-    データ取得そのものは port/infra 層の責務とし、このサービスは tracing の実行だけに集中します。
+    クラスの責務:
+        source / receiver / phase / observed travel time を受け取り、適切な solver と
+        初期波線生成戦略を選んで最終 RayPath を返します。
+
+    ライフサイクル / 状態:
+        生成時に EarthModel、solver 依存、端点一覧、設定を保持します。
+        実行中に永続状態は持たず、各 trace ごとに必要な solver と候補 family を解決します。
+
+    注意すべき仕様・制限:
+        - `observed_travel_time` があり、solver が `PseudoBendingAndSnellRayTracingFactory` の場合だけ
+          step2 の candidate family tracing を使います。
+        - `pP` は direct call でのみ受け付け、current workflow では `pS` / `sP` / `sS` を未対応とします。
     """
 
     def __init__(
@@ -45,6 +59,15 @@ class RayTracingService:
         receivers: Sequence[object],
         settings: RayTracingSettings,
     ):
+        """service の依存関係と入力一覧を受け取ります。
+
+        Args:
+            earth_model: 速度場と不連続面を提供する EarthModel です。
+            ray_solver: 明示指定する solver です。None の場合は settings から組み立てます。
+            sources: 既知の震源位置一覧です。
+            receivers: 既知の観測点位置一覧です。
+            settings: ray tracing 実行設定です。
+        """
         self.earth_model = earth_model
         self.ray_solver = ray_solver
         self.sources = list(sources)
@@ -52,10 +75,20 @@ class RayTracingService:
         self.settings = settings
 
     def build_ray_path_set(self, source, receiver) -> list:
-        """
-        source: 震源の位置情報一覧
-        receiver: 観測点の位置情報一覧
-        震源-観測点を結ぶペアをその掛け合わせ分作成します。
+        """source と receiver の全組み合わせを作ります。
+
+        関数の目的:
+            一括 tracing 用に、震源群と観測点群の直積ペア列を作成します。
+
+        Args:
+            source: 震源位置一覧です。
+            receiver: 観測点位置一覧です。
+
+        Returns:
+            list: `(source, receiver)` タプルの一覧を返します。
+
+        Raises:
+            Raises はありません。
         """
         ray_path_set = []
         for s in source:
@@ -64,7 +97,23 @@ class RayTracingService:
         return ray_path_set
 
     def trace_ray(self, source, receiver, phase: str, observed_travel_time: float | None = None) -> RayPath:
-        """単一の震源と観測点に対して波線を 1 本計算します。"""
+        """単一ペアに対して最終 RayPath を 1 本計算します。
+
+        関数の目的:
+            入力位相を解決し、必要なら初期波線候補群を生成して、最終採用波線を返します。
+
+        Args:
+            source: 震源座標です。
+            receiver: 観測点座標です。
+            phase: `P` / `S` / `pP` を想定する位相名です。
+            observed_travel_time: 観測走時です。None の場合は solver の通常 tracing を使います。
+
+        Returns:
+            RayPath: solver または候補選択結果から得た最終波線を返します。
+
+        Raises:
+            ValueError: phase が未指定・未対応、または solver 構築に失敗した場合に送出します。
+        """
         tracer = self._build_ray_tracer()
         resolved_phase_name = self._resolve_phase_name(phase)
         normalized_observed_travel_time = None if observed_travel_time is None else float(observed_travel_time)
@@ -106,16 +155,22 @@ class RayTracingService:
         receivers=None,
         phase: str | None = None,
     ) -> list[RayPath]:
-        """
-        input:
-            sources: 震源の位置情報一覧
-            receivers: 観測点の位置情報一覧
-        output:
-            list[RayPath]: 計算された地震波の全経路のリスト
-        
-        地震波の経路を計算するためのアルゴリズムを提供するクラスを使用して、
-        与えられた地震×観測点の全波線経路を計算した結果を返却します。
-        複数の波線決定法が存在することを考え、settingsで指定されたアルゴリズムを使用して計算を行います。
+        """複数端点ペアに対して波線を一括生成します。
+
+        関数の目的:
+            source 群と receiver 群の全組み合わせに `trace_ray(...)` を適用します。
+
+        Args:
+            observed_travel_time: 全ペア共通で使う観測走時です。通常 workflow では None を想定します。
+            sources: 明示指定する震源一覧です。None の場合は service 保持値を使います。
+            receivers: 明示指定する観測点一覧です。None の場合は service 保持値を使います。
+            phase: 明示指定する位相です。None の場合は settings.phase を使います。
+
+        Returns:
+            list[RayPath]: 全ペアに対する RayPath 一覧を返します。
+
+        Raises:
+            ValueError: 位相が最終的に解決できない、または未対応位相の場合に送出します。
         """
 
         source_points = self.sources if sources is None else list(sources)
@@ -129,7 +184,21 @@ class RayTracingService:
         ]
 
     def _resolve_phase_name(self, phase: str | None) -> str:
-        """波線追跡に使う位相を解決します."""
+        """service が扱う位相名を解決します。
+
+        関数の目的:
+            settings.phase と引数 phase のどちらを使うか決め、current workflow で
+            許容する位相名だけを通します。
+
+        Args:
+            phase: 呼び出し側が明示指定した位相名です。None の場合は settings.phase を使います。
+
+        Returns:
+            str: `P`、`S`、または `pP` を返します。
+
+        Raises:
+            ValueError: 位相が未指定、または current workflow 未対応位相の場合に送出します。
+        """
         candidate = self.settings.phase if phase is None else phase
         if candidate is None or not str(candidate).strip():
             raise ValueError("phase must be specified for ray tracing")
@@ -148,6 +217,20 @@ class RayTracingService:
         return normalized
 
     def _propagation_phase_for(self, phase_name: str) -> str:
+        """位相名から propagation に使う基本波種を返します。
+
+        関数の目的:
+            `pP` のような複合名から、RayPath が内部で持つ `P` / `S` を解決します。
+
+        Args:
+            phase_name: service 層で解決済みの位相名です。
+
+        Returns:
+            str: `P` または `S` を返します。
+
+        Raises:
+            Raises はありません。
+        """
         return "P" if phase_name in {"P", "pP"} else "S"
 
     def _build_default_initial_ray_generation_rules(
@@ -155,6 +238,21 @@ class RayTracingService:
         source,
         phase_name: str,
     ) -> tuple[InitialRayGenerationRule, ...]:
+        """step2 の既定候補 family 生成ルールを組み立てます。
+
+        関数の目的:
+            震源深さより深い各不連続面に対して、direct と layer-dive 候補群を生成します。
+
+        Args:
+            source: 震源座標です。
+            phase_name: 解決済み位相名です。
+
+        Returns:
+            tuple[InitialRayGenerationRule, ...]: 既定候補ルール列を返します。
+
+        Raises:
+            ValueError: InitialRayGenerationRule の条件を満たさない入力があれば送出されます。
+        """
         source_depth = float(source[2])
         surface_reflection = phase_name == "pP"
         candidate_prefix = phase_name
@@ -179,7 +277,18 @@ class RayTracingService:
         return tuple(rules)
 
     def _build_ray_tracer(self) -> RayTracingFactory:
-        """設定に従って tracing アルゴリズムを解決します."""
+        """settings に従って tracer を解決します。
+
+        関数の目的:
+            明示 solver があればそれを使い、なければ current setting から
+            `PseudoBendingAndSnellRayTracingFactory` を組み立てます。
+
+        Returns:
+            RayTracingFactory: tracing に使う solver を返します。
+
+        Raises:
+            ValueError: 未対応アルゴリズム名が指定された場合に送出します。
+        """
         if self.ray_solver is not None:
             return self.ray_solver
 

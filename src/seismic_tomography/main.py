@@ -1,3 +1,5 @@
+"""CSV 入力から tomography workflow を起動する CLI entrypoint です。"""
+
 from __future__ import annotations
 
 from argparse import ArgumentParser, Namespace
@@ -18,7 +20,11 @@ from seismic_tomography.settings import (
 
 
 def build_argument_parser() -> ArgumentParser:
-    """CLI 引数の定義を返します."""
+    """CLI 引数定義を構築します。
+
+    Returns:
+        ArgumentParser: current workflow で受け付ける CLI option 群を持つ parser を返します。
+    """
     default_settings = Settings()
     parser = ArgumentParser(description="Run the seismic tomography workflow")
     parser.add_argument("--earth-model-csv", default="input/earth_model.csv")
@@ -56,7 +62,14 @@ def build_argument_parser() -> ArgumentParser:
 
 
 def build_settings_from_args(args: Namespace) -> Settings:
-    """CLI 引数を Settings へ変換します."""
+    """CLI 引数から Settings を組み立てます。
+
+    Args:
+        args: `build_argument_parser()` が返す parser で解釈済みの namespace です。
+
+    Returns:
+        Settings: CLI で明示指定された項目だけを反映した settings を返します。
+    """
     settings_kwargs = {}
     if args.enable_ray_tracing is not None:
         settings_kwargs["enable_ray_tracing"] = args.enable_ray_tracing
@@ -78,8 +91,13 @@ def build_settings_from_args(args: Namespace) -> Settings:
 
 
 def build_tomography_service(args: Namespace) -> TomographyService:
-    """
-    引数に従って port 実装と TomographyService を組み立てます
+    """CLI 引数に従って TomographyService を組み立てます。
+
+    Args:
+        args: CLI で解釈済みの namespace です。
+
+    Returns:
+        TomographyService: CSV port と CSV presenter を接続した service を返します。
     """
     settings = build_settings_from_args(args)
     return TomographyService(
@@ -98,16 +116,20 @@ def build_tomography_service(args: Namespace) -> TomographyService:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entrypoint です."""
-    # CLI 引数のパース
+    """CLI workflow を実行し、出力先を表示します。
+
+    Args:
+        argv: テスト用に差し替え可能な引数列です。省略時は process argv を使います。
+
+    Returns:
+        int: 正常終了時は 0 を返します。
+    """
     parser = build_argument_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
-    
-    # TomographyService の組み立てと実行
+
     tomography_service = build_tomography_service(args)
     result = tomography_service.run()
-    
-    # 結果の保存とログ出力
+
     saved_paths = tomography_service.save_results(result)
     print(f"Generated {len(result.ray_paths)} ray path(s).")
     for output_name, output_path in saved_paths.items():

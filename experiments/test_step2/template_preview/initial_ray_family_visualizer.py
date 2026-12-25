@@ -1,3 +1,10 @@
+"""Interactive preview of step2-a initial-ray template families.
+
+The viewer renders the seed geometries used before pseudo-bending so readers can
+connect each candidate to a seismological phase family such as P, pP, or turning
+branches below Conrad and Moho.
+"""
+
 from __future__ import annotations
 
 if __package__ is None or __package__ == "":
@@ -29,12 +36,16 @@ DEFAULT_CASE_PATH = Path(__file__).resolve().parent / "cases" / "two_boundary_te
 
 @dataclass(frozen=True, slots=True)
 class TemplatePreviewResult:
+    """Bundle one preview case with its Earth model and generated seed templates."""
+
     case: Step2Case
     earth_model: EarthModel
     templates: tuple[InitialRayTemplate, ...]
 
 
 def _style_for(template_name: str, template_kind: str) -> tuple[str, str]:
+    """Map template families to stable styles for seismological comparison."""
+
     normalized_name = template_name.lower()
     if normalized_name.startswith("pp"):
         if "conrad" in normalized_name:
@@ -52,6 +63,8 @@ def _style_for(template_name: str, template_kind: str) -> tuple[str, str]:
 
 
 def _phase_family_for_template(template_name: str) -> str:
+    """Collapse template names into browseable phase families such as P or pP."""
+
     first_token = template_name.split(maxsplit=1)[0].strip()
     if first_token.lower() == "pp":
         return "pP"
@@ -61,6 +74,8 @@ def _phase_family_for_template(template_name: str) -> str:
 
 
 def run_case(case_path: Path = DEFAULT_CASE_PATH) -> TemplatePreviewResult:
+    """Load a step2-a case and build the seed template family for preview."""
+
     case = load_step2_case(case_path)
     earth_model = case.build_earth_model()
     templates = tuple(
@@ -77,7 +92,11 @@ def run_case(case_path: Path = DEFAULT_CASE_PATH) -> TemplatePreviewResult:
 
 
 class Step2InitialRayFamilyViewer:
+    """Inspect how initial candidate families are seeded before ray tracing."""
+
     def __init__(self, result_set: TemplatePreviewResult):
+        """Prepare the figure and phase-family navigation state."""
+
         self.result_set = result_set
         self.case = result_set.case
         self.figure, self.layout = create_standard_experiment_figure()
@@ -100,6 +119,8 @@ class Step2InitialRayFamilyViewer:
         self.render()
 
     def on_key_press(self, event: Any) -> None:
+        """Switch between phase families with the keyboard."""
+
         key = str(getattr(event, "key", "")).lower()
         if key == "up":
             self._switch_phase(-1)
@@ -109,13 +130,19 @@ class Step2InitialRayFamilyViewer:
 
     @property
     def current_phase_name(self) -> str:
+        """Return the currently displayed phase family label."""
+
         return self.phase_names[self.current_phase_index]
 
     @property
     def current_templates(self) -> tuple[InitialRayTemplate, ...]:
+        """Return the seed templates that belong to the active phase family."""
+
         return self.templates_by_phase[self.current_phase_name]
 
     def _switch_phase(self, delta: int) -> None:
+        """Advance to another phase family and redraw the preview."""
+
         if len(self.phase_names) <= 1:
             return
         self.current_phase_index = (self.current_phase_index + delta) % len(self.phase_names)
@@ -125,6 +152,8 @@ class Step2InitialRayFamilyViewer:
         self,
         templates: tuple[InitialRayTemplate, ...],
     ) -> dict[str, tuple[InitialRayTemplate, ...]]:
+        """Group seed templates by phase family so P and pP can be browsed separately."""
+
         grouped_templates: dict[str, list[InitialRayTemplate]] = {}
         for template in templates:
             phase_family = _phase_family_for_template(template.name)
@@ -132,13 +161,17 @@ class Step2InitialRayFamilyViewer:
         return {phase_family: tuple(group) for phase_family, group in grouped_templates.items()}
 
     def _family_description(self) -> str:
+        """Summarize the active family in phase-language familiar to seismologists."""
+
         if self.current_phase_name == "pP":
-                return "pP direct / turning below Conrad / turning below Moho"
+            return "pP direct / turning below Conrad / turning below Moho"
         if self.current_phase_name == "P":
-                return "P direct / turning below Conrad / turning below Moho"
+            return "P direct / turning below Conrad / turning below Moho"
         return ", ".join(template.name for template in self.current_templates)
 
     def render(self) -> None:
+        """Render seed geometry, velocity profile, and family summary panels."""
+
         main_axis = self.layout.main_axis
         info_axis = self.layout.info_axis
         primary_axis = self.layout.primary_metric_axis
@@ -247,16 +280,22 @@ class Step2InitialRayFamilyViewer:
 
 
 def create_case_figure(result: TemplatePreviewResult):
+    """Create the matplotlib figure for one prepared template-preview result."""
+
     viewer = Step2InitialRayFamilyViewer(result)
     viewer.figure._step2_initial_ray_family_viewer = viewer
     return viewer.figure
 
 
 def create_figure(case_path: Path = DEFAULT_CASE_PATH):
+    """Load a case path and return the ready-to-show template-preview figure."""
+
     return create_case_figure(run_case(case_path))
 
 
 def build_argument_parser() -> argparse.ArgumentParser:
+    """Build the CLI parser for the step2-a template preview."""
+
     parser = argparse.ArgumentParser(description="Render the step2-a initial-ray family visualizer")
     parser.add_argument("--case-path", type=Path, default=DEFAULT_CASE_PATH, help="Input JSON case path")
     parser.add_argument("--save-path", type=Path, default=None, help="Optional output image path")
@@ -265,6 +304,8 @@ def build_argument_parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
+    """Run the step2-a template preview as a script."""
+
     args = build_argument_parser().parse_args()
     figure = create_figure(case_path=args.case_path)
     return save_or_show_figure(figure, save_path=args.save_path, no_show=args.no_show)
