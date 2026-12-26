@@ -1,8 +1,7 @@
-from domain.raypath import RayPath
+from .picks_raypath import RayPath
 
 class RayTracingResult:
-    def __init__(self, results: list[tuple[bool, RayPath]]):
-        self.results = results
-
-    def __repr__(self)->str:
-        return str(self.results)
+    def __init__(self, success: bool, raypath: RayPath, fail_reason: str | None = None):
+        self.success = success
+        self.raypath = raypath
+        self.fail_reason = fail_reason
